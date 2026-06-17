@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets / environment
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Runtime data and local indexes
+data/raw/
+data/uploads/
+data/rag.sqlite
+*.sqlite
+*.sqlite3
+qdrant_storage/
+postgres_data/
+
+# Local generated app state
+data/chats/
+data/traces/
+data/reports/
+data/reviews/
+data/eval_results/
+data/automation_actions/
+data/wizard_sessions/
+data/ingestion_jobs/
+
+# Logs
+*.log
+logs/
+
+# Docker/local artifacts
+*.pid

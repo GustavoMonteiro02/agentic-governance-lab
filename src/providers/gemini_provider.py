@@ -1,3 +1,5 @@
+from typing import List, Optional, Tuple
+
 from google import genai
 from google.genai import types
 
@@ -18,13 +20,21 @@ class GeminiProvider:
         self.model = settings.gemini_model
         self.client = genai.Client(api_key=settings.gemini_api_key)
 
-    def _to_gemini_contents(self, messages: list[ChatMessage]) -> tuple[str | None, list[types.Content]]:
-        system_instruction: str | None = None
-        contents: list[types.Content] = []
+    def _to_gemini_contents(
+        self,
+        messages: List[ChatMessage],
+    ) -> Tuple[Optional[str], List[types.Content]]:
+        system_instruction: Optional[str] = None
+        contents: List[types.Content] = []
 
         for message in messages:
             if message.role == "system":
-                system_instruction = message.content if system_instruction is None else f"{system_instruction}\n\n{message.content}"
+                if system_instruction is None:
+                    system_instruction = message.content
+                else:
+                    system_instruction = f"{system_instruction}
+
+{message.content}"
                 continue
 
             gemini_role = "model" if message.role == "assistant" else "user"
@@ -37,14 +47,18 @@ class GeminiProvider:
 
         return system_instruction, contents
 
-    def chat(self, messages: list[ChatMessage]) -> str:
+    def chat(self, messages: List[ChatMessage]) -> str:
         system_instruction, contents = self._to_gemini_contents(messages)
 
-        config = types.GenerateContentConfig(
-            temperature=settings.llm_temperature,
-            max_output_tokens=settings.llm_max_output_tokens,
-            system_instruction=system_instruction,
-        )
+        config_kwargs = {
+            "temperature": settings.llm_temperature,
+            "max_output_tokens": settings.llm_max_output_tokens,
+        }
+
+        if system_instruction:
+            config_kwargs["system_instruction"] = system_instruction
+
+        config = types.GenerateContentConfig(**config_kwargs)
 
         response = self.client.models.generate_content(
             model=self.model,

@@ -1,61 +1,88 @@
 # Gemini Agent MVP
 
-First MVP for an AI Agent project: a simple chat with Gemini.
+This project starts as a simple Gemini chat MVP and now includes a lightweight RAG layer over AI governance and legal documents.
 
-This version has two interfaces:
+## What is included
 
-1. CLI chat in the terminal
-2. FastAPI `/chat` endpoint
+- CLI chat with Gemini
+- FastAPI `/chat` endpoint
+- RAG CLI over indexed documents
+- FastAPI `/rag/chat` endpoint
+- Gemini embeddings
+- Local SQLite vector store
+- Public source list in `data/sources.json`
 
-The goal is to keep the architecture clean so we can later add:
+## Current RAG sources
 
-- LangGraph orchestration
-- tools/function calling
-- MCP servers
-- RAG/vector database
-- persistent memory
-- evaluation and tracing
-- frontend UI
+The starter corpus includes public documents about AI regulation and governance:
 
----
+- EU AI Act — Regulation (EU) 2024/1689
+- GDPR — Regulation (EU) 2016/679
+- NIST AI Risk Management Framework 1.0
+- NIST AI 600-1 Generative AI Profile
+- OECD Recommendation on Artificial Intelligence, 2024 update
 
-## 1. Setup
+## Setup
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # macOS/Linux
-# .venv\Scripts\activate   # Windows
-
+source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Then edit `.env` and add your key:
+Edit `.env` and add your Gemini API key:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-2.5-flash
 ```
 
----
-
-## 2. Run CLI chat
+## Run normal chat
 
 ```bash
 python -m src.chat_cli
 ```
 
-Example:
+## Build the RAG index
 
-```text
-You: Explain what an AI agent is
-Assistant: ...
+First download the source documents:
+
+```bash
+python -m scripts.download_sources
 ```
 
----
+Then ingest them into the local SQLite vector store:
 
-## 3. Run API server
+```bash
+python -m scripts.ingest_rag
+```
+
+This will:
+
+1. Download PDFs into `data/raw/`
+2. Extract text from PDFs
+3. Split text into chunks
+4. Create Gemini embeddings
+5. Store chunks and embeddings in `data/rag.sqlite`
+
+## Query the RAG from terminal
+
+```bash
+python -m scripts.query_rag
+```
+
+Example questions:
+
+```text
+What practices are prohibited under the EU AI Act?
+What does the AI Act say about high-risk AI systems?
+How is personal data relevant to AI systems under GDPR?
+What are the main NIST AI RMF functions?
+What risks does the NIST Generative AI Profile mention?
+```
+
+## Run API server
 
 ```bash
 uvicorn src.api:app --reload
@@ -67,73 +94,63 @@ Open:
 http://127.0.0.1:8000/docs
 ```
 
-Test `/chat` with this body:
+## Chat endpoint
+
+POST `/chat`
 
 ```json
 {
   "messages": [
-    {
-      "role": "system",
-      "content": "You are a helpful AI agent MVP."
-    },
-    {
-      "role": "user",
-      "content": "Hello, what can you do?"
-    }
+    {"role": "system", "content": "You are helpful."},
+    {"role": "user", "content": "Explain AI agents."}
   ]
 }
 ```
 
----
+## RAG endpoint
 
-## 4. Project structure
+POST `/rag/chat`
 
-```text
-src/
-  api.py                         # FastAPI app
-  chat_cli.py                    # Terminal chat
-  config.py                      # Environment settings
-  schemas.py                     # Request/response models
-  providers/
-    gemini_provider.py           # Gemini-specific provider wrapper
+```json
+{
+  "question": "What practices are prohibited under the EU AI Act?",
+  "top_k": 5
+}
 ```
 
----
+## MVP architecture
 
-## 5. Next milestones
+```text
+User
+ ↓
+CLI or FastAPI
+ ↓
+RAG Pipeline
+ ↓
+SQLite Vector Store ← Gemini Embeddings ← Ingested documents
+ ↓
+Gemini chat model
+ ↓
+Answer with source labels
+```
 
-### MVP 1
-Basic Gemini chat. Current version.
+## Important notes
 
-### MVP 2
-Add provider abstraction for multiple LLMs: Gemini, Groq, Ollama, OpenAI/Azure OpenAI.
+This is not legal advice. It is a technical RAG prototype over public AI governance documents.
 
-### MVP 3
-Add tools: calculator, file reader, web search mock, database query.
+The SQLite vector store is intentionally simple. It is good for an MVP, but later we can replace it with:
 
-### MVP 4
-Add LangGraph: agent state, routing, tool execution, human approval.
+- Qdrant
+- Chroma
+- PostgreSQL + pgvector
+- Pinecone
 
-### MVP 5
-Add MCP: connect external tools through MCP servers.
+## Next recommended steps
 
-### MVP 6
-Add RAG: documents, embeddings, vector database.
-
-### MVP 7
-Add evaluation and observability.
-
-
----
-
-## Troubleshooting
-
-### `unsupported operand type(s) for |: 'type' and 'NoneType'`
-
-This happens on Python 3.9 when code uses Python 3.10-style union hints such as `str | None`.
-This MVP now uses `typing.Optional` and `typing.Tuple` so it works on Python 3.9.
-
-### `No matching distribution found for google-genai>=1.55.0`
-
-This MVP pins `google-genai==1.47.0`, which is compatible with your current Python 3.9 environment.
-For a longer-term setup, install Python 3.11 or 3.12 and then you can use newer SDK versions.
+1. Add a React frontend.
+2. Add source filtering by document/category.
+3. Add citations with page numbers.
+4. Add evaluation questions and expected answers.
+5. Replace SQLite vector search with Qdrant or pgvector.
+6. Add LangGraph orchestration.
+7. Add MCP tools.

@@ -1,14 +1,18 @@
+from typing import Dict
+
 from fastapi import FastAPI, HTTPException
 
 from src.providers.gemini_provider import GeminiProvider
-from src.schemas import ChatRequest, ChatResponse
+from src.rag.pipeline import RagPipeline
+from src.schemas import ChatRequest, ChatResponse, RagChatRequest, RagChatResponse
 
-app = FastAPI(title="Gemini Agent MVP", version="0.1.0")
+app = FastAPI(title="Gemini Agent MVP", version="0.2.0")
 provider = GeminiProvider()
+rag_pipeline = RagPipeline()
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health() -> Dict[str, str]:
     return {"status": "ok", "provider": provider.provider_name, "model": provider.model}
 
 
@@ -24,3 +28,13 @@ def chat(request: ChatRequest) -> ChatResponse:
         model=provider.model,
         answer=answer,
     )
+
+
+@app.post("/rag/chat", response_model=RagChatResponse)
+def rag_chat(request: RagChatRequest) -> RagChatResponse:
+    try:
+        result = rag_pipeline.answer(question=request.question, top_k=request.top_k)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return RagChatResponse(**result)

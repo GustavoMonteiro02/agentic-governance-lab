@@ -1,0 +1,47 @@
+[
+  {
+    "id": "eu_ai_act_2024",
+    "title": "EU AI Act - Regulation (EU) 2024/1689",
+    "category": "law",
+    "jurisdiction": "European Union",
+    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ%3AL_202401689",
+    "type": "pdf",
+    "filename": "eu_ai_act_2024.pdf"
+  },
+  {
+    "id": "gdpr_2016_679",
+    "title": "GDPR - Regulation (EU) 2016/679",
+    "category": "law",
+    "jurisdiction": "European Union",
+    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32016R0679",
+    "type": "pdf",
+    "filename": "gdpr_2016_679.pdf"
+  },
+  {
+    "id": "nist_ai_rmf_1_0",
+    "title": "NIST AI Risk Management Framework 1.0",
+    "category": "framework",
+    "jurisdiction": "United States / international guidance",
+    "url": "https://nvlpubs.nist.gov/nistpubs/ai/nist.ai.100-1.pdf",
+    "type": "pdf",
+    "filename": "nist_ai_rmf_1_0.pdf"
+  },
+  {
+    "id": "nist_genai_profile_600_1",
+    "title": "NIST AI 600-1 - Generative AI Profile",
+    "category": "framework",
+    "jurisdiction": "United States / international guidance",
+    "url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf",
+    "type": "pdf",
+    "filename": "nist_genai_profile_600_1.pdf"
+  },
+  {
+    "id": "oecd_ai_principles_2024",
+    "title": "OECD Recommendation on Artificial Intelligence - 2024 update",
+    "category": "principles",
+    "jurisdiction": "OECD",
+    "url": "https://one.oecd.org/document/C/MIN%282024%2916/FINAL/en/pdf",
+    "type": "pdf",
+    "filename": "oecd_ai_principles_2024.pdf"
+  }
+]

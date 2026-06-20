@@ -8,6 +8,7 @@ This project starts as a simple Gemini chat MVP and now includes a lightweight R
 - FastAPI `/chat` endpoint
 - RAG CLI over indexed documents
 - FastAPI `/rag/chat` endpoint
+- Simple browser UI for testing normal chat and RAG
 - Gemini embeddings
 - Local SQLite vector store
 - Public source list in `data/sources.json`
@@ -82,17 +83,28 @@ What are the main NIST AI RMF functions?
 What risks does the NIST Generative AI Profile mention?
 ```
 
-## Run API server
+## Run API server and UI
 
 ```bash
 uvicorn src.api:app --reload
 ```
 
-Open:
+Open the testing UI:
+
+```text
+http://127.0.0.1:8000
+```
+
+Open the API docs:
 
 ```text
 http://127.0.0.1:8000/docs
 ```
+
+The UI has two modes:
+
+- **RAG Chat**: asks questions over the indexed documents and displays retrieved sources.
+- **Normal Chat**: talks directly with Gemini without retrieval.
 
 ## Chat endpoint
 
@@ -147,10 +159,10 @@ The SQLite vector store is intentionally simple. It is good for an MVP, but late
 
 ## Next recommended steps
 
-1. Add a React frontend.
-2. Add source filtering by document/category.
-3. Add citations with page numbers.
-4. Add evaluation questions and expected answers.
-5. Replace SQLite vector search with Qdrant or pgvector.
-6. Add LangGraph orchestration.
-7. Add MCP tools.
+1. Add source filtering by document/category.
+2. Add citations with page numbers.
+3. Add evaluation questions and expected answers.
+4. Replace SQLite vector search with Qdrant or pgvector.
+5. Add LangGraph orchestration.
+6. Add MCP tools.
+7. Replace the simple HTML UI with React/Next.js when the backend stabilizes.

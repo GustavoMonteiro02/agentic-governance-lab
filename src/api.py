@@ -1,14 +1,33 @@
+from pathlib import Path
 from typing import Dict
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.pipeline import RagPipeline
 from src.schemas import ChatRequest, ChatResponse, RagChatRequest, RagChatResponse
 
-app = FastAPI(title="Gemini Agent MVP", version="0.2.0")
+BASE_DIR = Path(__file__).resolve().parent.parent
+WEB_DIR = BASE_DIR / "web"
+STATIC_DIR = WEB_DIR / "static"
+
+app = FastAPI(title="Gemini Agent MVP", version="0.3.0")
 provider = GeminiProvider()
 rag_pipeline = RagPipeline()
+
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    """Serve the simple testing UI."""
+    index_file = WEB_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="UI index.html not found.")
+    return FileResponse(str(index_file))
 
 
 @app.get("/health")

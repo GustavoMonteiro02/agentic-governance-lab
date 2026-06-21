@@ -1,51 +1,65 @@
-import json
-import math
-import sqlite3
-from pathlib import Path
+import uuid
 from typing import Any, Dict, List, Optional
+
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, PointStruct, VectorParams
+
+from src.config import settings
 
 
 SearchResult = Dict[str, Any]
 
 
-class SQLiteVectorStore:
-    """Tiny vector store for the MVP.
+class QdrantVectorStore:
+    """Qdrant-backed vector store for the RAG MVP.
 
-    This is intentionally simple: embeddings are stored as JSON and similarity is
-    calculated in Python. It is fine for small corpora. Later, migrate to Qdrant,
-    Chroma, pgvector, or another vector DB.
+    The previous MVP used SQLite and calculated cosine similarity in Python.
+    This version stores vectors in Qdrant, which is more realistic for RAG apps
+    and gives us a clear migration path to production-style retrieval.
     """
 
-    def __init__(self, db_path: str = "data/rag.sqlite") -> None:
-        self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path))
-        self.conn.row_factory = sqlite3.Row
-        self._create_tables()
-
-    def _create_tables(self) -> None:
-        self.conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS chunks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                url TEXT NOT NULL,
-                category TEXT,
-                jurisdiction TEXT,
-                chunk_index INTEGER NOT NULL,
-                text TEXT NOT NULL,
-                embedding_json TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(source_id, chunk_index)
-            )
-            """
+    def __init__(self) -> None:
+        self.collection_name = settings.qdrant_collection_name
+        self.vector_size = settings.embedding_dimensionality
+        self.client = QdrantClient(
+            url=settings.qdrant_url,
+            api_key=settings.qdrant_api_key or None,
+            timeout=settings.qdrant_timeout_seconds,
         )
-        self.conn.commit()
+
+    def ensure_collection(self, recreate: bool = False) -> None:
+        """Create the collection if needed.
+
+        If recreate=True, the existing collection is deleted and recreated.
+        This is useful during local development when you want a clean index.
+        """
+        exists = self.client.collection_exists(collection_name=self.collection_name)
+
+        if exists and recreate:
+            self.client.delete_collection(collection_name=self.collection_name)
+            exists = False
+
+        if not exists:
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(
+                    size=self.vector_size,
+                    distance=Distance.COSINE,
+                ),
+            )
 
     def clear(self) -> None:
-        self.conn.execute("DELETE FROM chunks")
-        self.conn.commit()
+        """Delete and recreate the collection."""
+        self.ensure_collection(recreate=True)
+
+    def _point_id(self, source_id: str, chunk_index: int) -> str:
+        """Create a stable UUID for each source/chunk pair.
+
+        Qdrant point IDs must be unsigned integers or UUIDs. A stable UUID makes
+        ingestion idempotent: the same source/chunk is overwritten instead of duplicated.
+        """
+        key = f"{source_id}:{chunk_index}"
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, key))
 
     def add_chunk(
         self,
@@ -58,67 +72,74 @@ class SQLiteVectorStore:
         text: str,
         embedding: List[float],
     ) -> None:
-        self.conn.execute(
-            """
-            INSERT OR REPLACE INTO chunks (
-                source_id, title, url, category, jurisdiction,
-                chunk_index, text, embedding_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                source_id,
-                title,
-                url,
-                category,
-                jurisdiction,
-                chunk_index,
-                text,
-                json.dumps(embedding),
-            ),
+        self.ensure_collection()
+
+        point = PointStruct(
+            id=self._point_id(source_id=source_id, chunk_index=chunk_index),
+            vector=embedding,
+            payload={
+                "source_id": source_id,
+                "title": title,
+                "url": url,
+                "category": category,
+                "jurisdiction": jurisdiction,
+                "chunk_index": chunk_index,
+                "text": text,
+            },
         )
-        self.conn.commit()
+
+        self.client.upsert(
+            collection_name=self.collection_name,
+            points=[point],
+            wait=True,
+        )
 
     def count_chunks(self) -> int:
-        row = self.conn.execute("SELECT COUNT(*) AS count FROM chunks").fetchone()
-        return int(row["count"])
-
-    @staticmethod
-    def _cosine_similarity(a: List[float], b: List[float]) -> float:
-        dot = sum(x * y for x, y in zip(a, b))
-        norm_a = math.sqrt(sum(x * x for x in a))
-        norm_b = math.sqrt(sum(y * y for y in b))
-
-        if norm_a == 0 or norm_b == 0:
-            return 0.0
-
-        return dot / (norm_a * norm_b)
+        self.ensure_collection()
+        result = self.client.count(
+            collection_name=self.collection_name,
+            exact=True,
+        )
+        return int(result.count)
 
     def search(self, query_embedding: List[float], top_k: int = 5) -> List[SearchResult]:
-        rows = self.conn.execute(
-            """
-            SELECT id, source_id, title, url, category, jurisdiction,
-                   chunk_index, text, embedding_json
-            FROM chunks
-            """
-        ).fetchall()
+        self.ensure_collection()
+
+        # qdrant-client's newer API uses query_points. Older versions used search.
+        # Keeping a fallback makes the MVP more resilient across environments.
+        if hasattr(self.client, "query_points"):
+            result = self.client.query_points(
+                collection_name=self.collection_name,
+                query=query_embedding,
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
+            points = result.points
+        else:
+            points = self.client.search(
+                collection_name=self.collection_name,
+                query_vector=query_embedding,
+                limit=top_k,
+                with_payload=True,
+                with_vectors=False,
+            )
 
         scored: List[SearchResult] = []
-        for row in rows:
-            embedding = json.loads(row["embedding_json"])
-            score = self._cosine_similarity(query_embedding, embedding)
+        for point in points:
+            payload = point.payload or {}
             scored.append(
                 {
-                    "id": row["id"],
-                    "source_id": row["source_id"],
-                    "title": row["title"],
-                    "url": row["url"],
-                    "category": row["category"],
-                    "jurisdiction": row["jurisdiction"],
-                    "chunk_index": row["chunk_index"],
-                    "text": row["text"],
-                    "score": score,
+                    "id": str(point.id),
+                    "source_id": payload.get("source_id", ""),
+                    "title": payload.get("title", ""),
+                    "url": payload.get("url", ""),
+                    "category": payload.get("category"),
+                    "jurisdiction": payload.get("jurisdiction"),
+                    "chunk_index": int(payload.get("chunk_index", 0)),
+                    "text": payload.get("text", ""),
+                    "score": float(point.score or 0.0),
                 }
             )
 
-        scored.sort(key=lambda item: item["score"], reverse=True)
-        return scored[:top_k]
+        return scored

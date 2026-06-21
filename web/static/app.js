@@ -124,6 +124,16 @@ async function checkHealth() {
     statusDot.classList.remove("error");
     statusText.textContent = "API online";
     modelText.textContent = `${data.provider} · ${data.model}`;
+
+    try {
+      const ragResponse = await fetch("/rag/stats");
+      if (ragResponse.ok) {
+        const ragData = await ragResponse.json();
+        modelText.textContent = `${data.provider} · ${data.model} · Qdrant: ${ragData.chunks} chunks`;
+      }
+    } catch (_) {
+      // Qdrant may not be running yet. The chat endpoint can still work.
+    }
   } catch (error) {
     statusDot.classList.add("error");
     statusDot.classList.remove("ok");

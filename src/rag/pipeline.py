@@ -1,7 +1,7 @@
 from typing import Any, Dict, List
 
 from src.providers.gemini_provider import GeminiProvider
-from src.rag.vector_store import SQLiteVectorStore
+from src.rag.vector_store import QdrantVectorStore
 from src.schemas import ChatMessage
 
 
@@ -11,7 +11,7 @@ RagAnswer = Dict[str, Any]
 class RagPipeline:
     def __init__(self) -> None:
         self.provider = GeminiProvider()
-        self.store = SQLiteVectorStore()
+        self.store = QdrantVectorStore()
 
     def answer(self, question: str, top_k: int = 5) -> RagAnswer:
         query_embedding = self.provider.embed_query(question)

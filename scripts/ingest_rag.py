@@ -1,12 +1,12 @@
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.chunking import split_text
 from src.rag.loaders import download_source, extract_text, load_sources
-from src.rag.vector_store import SQLiteVectorStore
+from src.rag.vector_store import QdrantVectorStore
 
 
 def main() -> None:
     provider = GeminiProvider()
-    store = SQLiteVectorStore()
+    store = QdrantVectorStore()
     sources = load_sources()
 
     print("Clearing old RAG index...")
@@ -40,7 +40,7 @@ def main() -> None:
                 print(f"  indexed chunk {chunk_index}/{len(chunks)}")
 
     print(f"\nDone. Indexed {total_chunks} chunks.")
-    print(f"SQLite store now has {store.count_chunks()} chunks.")
+    print(f"Qdrant collection now has {store.count_chunks()} chunks.")
 
 
 if __name__ == "__main__":

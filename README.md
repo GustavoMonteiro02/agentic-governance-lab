@@ -1,16 +1,18 @@
-# Gemini Agent MVP
+# Gemini Agent MVP — Chat + RAG + Qdrant
 
-This project starts as a simple Gemini chat MVP and now includes a lightweight RAG layer over AI governance and legal documents.
+This project started as a simple Gemini chat MVP and now includes a RAG layer over public AI governance and legal documents using **Qdrant** as the vector database.
 
 ## What is included
 
 - CLI chat with Gemini
 - FastAPI `/chat` endpoint
+- Simple browser UI for testing normal chat and RAG
 - RAG CLI over indexed documents
 - FastAPI `/rag/chat` endpoint
-- Simple browser UI for testing normal chat and RAG
+- FastAPI `/rag/stats` endpoint
 - Gemini embeddings
-- Local SQLite vector store
+- Qdrant vector database
+- Docker Compose for local Qdrant
 - Public source list in `data/sources.json`
 
 ## Current RAG sources
@@ -39,13 +41,44 @@ Edit `.env` and add your Gemini API key:
 GEMINI_API_KEY=your_gemini_api_key_here
 ```
 
-## Run normal chat
+The default Qdrant settings are:
+
+```env
+QDRANT_URL=http://localhost:6333
+QDRANT_API_KEY=
+QDRANT_COLLECTION_NAME=ai_law_documents
+QDRANT_TIMEOUT_SECONDS=20
+```
+
+For local Docker Qdrant, leave `QDRANT_API_KEY` empty.
+
+## Start Qdrant locally
+
+You need Docker installed.
+
+```bash
+docker compose up -d qdrant
+```
+
+Qdrant will be available at:
+
+```text
+http://localhost:6333
+```
+
+You can quickly check the connection:
+
+```bash
+python -m scripts.check_qdrant
+```
+
+## Run normal Gemini chat
 
 ```bash
 python -m src.chat_cli
 ```
 
-## Build the RAG index
+## Build the RAG index in Qdrant
 
 First download the source documents:
 
@@ -53,7 +86,7 @@ First download the source documents:
 python -m scripts.download_sources
 ```
 
-Then ingest them into the local SQLite vector store:
+Then ingest them into Qdrant:
 
 ```bash
 python -m scripts.ingest_rag
@@ -65,7 +98,7 @@ This will:
 2. Extract text from PDFs
 3. Split text into chunks
 4. Create Gemini embeddings
-5. Store chunks and embeddings in `data/rag.sqlite`
+5. Store vectors and metadata in the Qdrant collection defined by `QDRANT_COLLECTION_NAME`
 
 ## Query the RAG from terminal
 
@@ -106,7 +139,27 @@ The UI has two modes:
 - **RAG Chat**: asks questions over the indexed documents and displays retrieved sources.
 - **Normal Chat**: talks directly with Gemini without retrieval.
 
-## Chat endpoint
+## API endpoints
+
+### Health
+
+GET `/health`
+
+### RAG stats
+
+GET `/rag/stats`
+
+Example response:
+
+```json
+{
+  "vector_store": "qdrant",
+  "collection": "ai_law_documents",
+  "chunks": 120
+}
+```
+
+### Chat endpoint
 
 POST `/chat`
 
@@ -119,7 +172,7 @@ POST `/chat`
 }
 ```
 
-## RAG endpoint
+### RAG endpoint
 
 POST `/rag/chat`
 
@@ -135,34 +188,41 @@ POST `/rag/chat`
 ```text
 User
  ↓
-CLI or FastAPI
+CLI or FastAPI/UI
  ↓
 RAG Pipeline
  ↓
-SQLite Vector Store ← Gemini Embeddings ← Ingested documents
+Gemini embedding for query
+ ↓
+Qdrant vector search
+ ↓
+Relevant chunks
  ↓
 Gemini chat model
  ↓
 Answer with source labels
 ```
 
+## Why Qdrant?
+
+The previous MVP used SQLite and calculated cosine similarity in Python. That is fine for a tiny prototype, but Qdrant is closer to how RAG is implemented in real systems:
+
+- stores vectors and payload metadata together;
+- performs similarity search efficiently;
+- supports collections;
+- supports filtering by payload later;
+- can run locally with Docker or remotely in Qdrant Cloud.
+
 ## Important notes
 
 This is not legal advice. It is a technical RAG prototype over public AI governance documents.
 
-The SQLite vector store is intentionally simple. It is good for an MVP, but later we can replace it with:
-
-- Qdrant
-- Chroma
-- PostgreSQL + pgvector
-- Pinecone
-
 ## Next recommended steps
 
-1. Add source filtering by document/category.
+1. Add source filtering by document/category/jurisdiction using Qdrant payload filters.
 2. Add citations with page numbers.
 3. Add evaluation questions and expected answers.
-4. Replace SQLite vector search with Qdrant or pgvector.
+4. Add document upload through the UI.
 5. Add LangGraph orchestration.
 6. Add MCP tools.
-7. Replace the simple HTML UI with React/Next.js when the backend stabilizes.
+7. Add authentication if this becomes a real app.

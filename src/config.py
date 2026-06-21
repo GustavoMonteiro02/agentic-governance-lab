@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +12,12 @@ class Settings(BaseSettings):
     embedding_dimensionality: int = 768
     llm_temperature: float = 0.4
     llm_max_output_tokens: int = 2048
+
+    # Qdrant vector database settings
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: Optional[str] = None
+    qdrant_collection_name: str = "ai_law_documents"
+    qdrant_timeout_seconds: int = 20
 
     model_config = SettingsConfigDict(
         env_file=".env",

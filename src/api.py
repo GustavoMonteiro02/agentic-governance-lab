@@ -13,7 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 STATIC_DIR = WEB_DIR / "static"
 
-app = FastAPI(title="Gemini Agent MVP", version="0.3.0")
+app = FastAPI(title="Gemini Agent MVP", version="0.4.0")
 provider = GeminiProvider()
 rag_pipeline = RagPipeline()
 
@@ -47,6 +47,20 @@ def chat(request: ChatRequest) -> ChatResponse:
         model=provider.model,
         answer=answer,
     )
+
+
+@app.get("/rag/stats")
+def rag_stats() -> Dict[str, object]:
+    try:
+        count = rag_pipeline.store.count_chunks()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    return {
+        "vector_store": "qdrant",
+        "collection": rag_pipeline.store.collection_name,
+        "chunks": count,
+    }
 
 
 @app.post("/rag/chat", response_model=RagChatResponse)

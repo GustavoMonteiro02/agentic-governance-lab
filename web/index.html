@@ -13,7 +13,7 @@
           <p class="eyebrow">Gemini Agent MVP</p>
           <h1>Chat + RAG Test UI</h1>
           <p class="subtitle">
-            Test direct Gemini chat and RAG answers over your AI regulation/governance documents.
+            Test direct Gemini chat and metadata-filtered RAG over AI regulation/governance documents.
           </p>
         </div>
         <div class="status-card">
@@ -31,7 +31,7 @@
           <button class="mode-button" id="chatModeButton" data-mode="chat" type="button">Normal Chat</button>
         </div>
 
-        <div class="field-grid">
+        <div class="field-grid" id="ragControls">
           <label class="field" id="topKField">
             <span>Sources to retrieve</span>
             <select id="topK">
@@ -42,6 +42,43 @@
             </select>
           </label>
 
+          <label class="field">
+            <span>Document</span>
+            <select id="sourceFilter"></select>
+          </label>
+
+          <label class="field">
+            <span>Category</span>
+            <select id="categoryFilter"></select>
+          </label>
+
+          <label class="field">
+            <span>Jurisdiction</span>
+            <select id="jurisdictionFilter"></select>
+          </label>
+
+          <label class="field">
+            <span>Source type</span>
+            <select id="sourceTypeFilter"></select>
+          </label>
+
+          <label class="field">
+            <span>Topic</span>
+            <select id="topicFilter"></select>
+          </label>
+
+          <label class="field">
+            <span>Year from</span>
+            <input id="yearFromFilter" type="number" min="1900" max="2100" placeholder="Any" />
+          </label>
+
+          <label class="field">
+            <span>Year to</span>
+            <input id="yearToFilter" type="number" min="1900" max="2100" placeholder="Any" />
+          </label>
+        </div>
+
+        <div class="field-grid hidden" id="chatControls">
           <label class="field wide" id="systemPromptField">
             <span>System prompt for normal chat</span>
             <input
@@ -77,6 +114,7 @@
           <small class="message-meta"></small>
         </div>
         <div class="message-content"></div>
+        <div class="applied-filters"></div>
         <div class="sources"></div>
       </article>
     </template>

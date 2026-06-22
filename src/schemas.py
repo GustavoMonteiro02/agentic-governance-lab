@@ -1,4 +1,4 @@
-from typing import List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -21,15 +21,49 @@ class ChatResponse(BaseModel):
     answer: str
 
 
+class RagFilters(BaseModel):
+    source_id: Optional[str] = None
+    category: Optional[str] = None
+    document_type: Optional[str] = None
+    source_type: Optional[str] = None
+    jurisdiction_code: Optional[str] = None
+    region: Optional[str] = None
+    publisher: Optional[str] = None
+    language: Optional[str] = None
+    legal_status: Optional[str] = None
+    topic: Optional[str] = None
+    year_from: Optional[int] = None
+    year_to: Optional[int] = None
+
+    def cleaned(self) -> Dict[str, Any]:
+        data = self.model_dump()
+        return {key: value for key, value in data.items() if value not in (None, "", [])}
+
+
 class RagChatRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=10)
+    filters: Optional[RagFilters] = None
 
 
 class RagSource(BaseModel):
     label: str
     title: str
     url: str
+    source_id: str
+    category: Optional[str] = None
+    document_type: Optional[str] = None
+    source_type: Optional[str] = None
+    jurisdiction: Optional[str] = None
+    jurisdiction_code: Optional[str] = None
+    region: Optional[str] = None
+    publisher: Optional[str] = None
+    year: Optional[int] = None
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+    language: Optional[str] = None
+    legal_status: Optional[str] = None
+    topics: List[str] = Field(default_factory=list)
     chunk_index: int
     score: float
     preview: str
@@ -38,3 +72,14 @@ class RagSource(BaseModel):
 class RagChatResponse(BaseModel):
     answer: str
     sources: List[RagSource]
+    applied_filters: Dict[str, Any] = Field(default_factory=dict)
+
+
+class MetadataOption(BaseModel):
+    value: str
+    label: str
+
+
+class RagMetadataResponse(BaseModel):
+    sources: List[Dict[str, Any]]
+    options: Dict[str, List[MetadataOption]]

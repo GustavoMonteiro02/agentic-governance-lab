@@ -1,7 +1,40 @@
+import re
+from typing import Any, Dict, Optional, Tuple
+
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.chunking import split_text
 from src.rag.loaders import download_source, extract_text, load_sources
 from src.rag.vector_store import QdrantVectorStore
+
+
+PAGE_PATTERN = re.compile(r"\[Page\s+(\d+)\]")
+
+
+METADATA_FIELDS = [
+    "category",
+    "document_type",
+    "source_type",
+    "jurisdiction",
+    "jurisdiction_code",
+    "region",
+    "publisher",
+    "year",
+    "language",
+    "official",
+    "legal_status",
+    "topics",
+]
+
+
+def build_source_metadata(source: Dict[str, Any]) -> Dict[str, Any]:
+    return {field: source.get(field) for field in METADATA_FIELDS if field in source}
+
+
+def infer_page_range(chunk: str) -> Tuple[Optional[int], Optional[int]]:
+    pages = [int(match) for match in PAGE_PATTERN.findall(chunk)]
+    if not pages:
+        return None, None
+    return min(pages), max(pages)
 
 
 def main() -> None:
@@ -16,14 +49,28 @@ def main() -> None:
 
     for source in sources:
         print(f"\nSource: {source['title']}")
+        print(
+            "Metadata: "
+            f"category={source.get('category')} | "
+            f"jurisdiction={source.get('jurisdiction_code')} | "
+            f"source_type={source.get('source_type')} | "
+            f"year={source.get('year')}"
+        )
+
         path = download_source(source)
         text = extract_text(source, path)
         chunks = split_text(text)
+        metadata = build_source_metadata(source)
 
         print(f"Extracted {len(chunks)} chunks")
 
         for chunk_index, chunk in enumerate(chunks):
             embedding = provider.embed_document(chunk, title=source["title"])
+            page_start, page_end = infer_page_range(chunk)
+            chunk_metadata = dict(metadata)
+            chunk_metadata["page_start"] = page_start
+            chunk_metadata["page_end"] = page_end
+
             store.add_chunk(
                 source_id=source["id"],
                 title=source["title"],
@@ -33,6 +80,7 @@ def main() -> None:
                 chunk_index=chunk_index,
                 text=chunk,
                 embedding=embedding,
+                metadata=chunk_metadata,
             )
             total_chunks += 1
 

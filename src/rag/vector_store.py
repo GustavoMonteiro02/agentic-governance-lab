@@ -1,22 +1,46 @@
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchAny,
+    MatchValue,
+    PointStruct,
+    Range,
+    VectorParams,
+)
 
 from src.config import settings
 
 
 SearchResult = Dict[str, Any]
+MetadataFilters = Dict[str, Any]
 
 
 class QdrantVectorStore:
     """Qdrant-backed vector store for the RAG MVP.
 
-    The previous MVP used SQLite and calculated cosine similarity in Python.
-    This version stores vectors in Qdrant, which is more realistic for RAG apps
-    and gives us a clear migration path to production-style retrieval.
+    This version stores rich metadata in the Qdrant payload and supports
+    metadata filtering during vector search.
     """
+
+    KEYWORD_INDEX_FIELDS = [
+        "source_id",
+        "category",
+        "document_type",
+        "source_type",
+        "jurisdiction_code",
+        "region",
+        "publisher",
+        "language",
+        "legal_status",
+        "topics",
+    ]
+
+    INTEGER_INDEX_FIELDS = ["year", "page_start", "page_end"]
 
     def __init__(self) -> None:
         self.collection_name = settings.qdrant_collection_name
@@ -28,7 +52,7 @@ class QdrantVectorStore:
         )
 
     def ensure_collection(self, recreate: bool = False) -> None:
-        """Create the collection if needed.
+        """Create the collection and payload indexes if needed.
 
         If recreate=True, the existing collection is deleted and recreated.
         This is useful during local development when you want a clean index.
@@ -47,6 +71,32 @@ class QdrantVectorStore:
                     distance=Distance.COSINE,
                 ),
             )
+
+        self.ensure_payload_indexes()
+
+    def ensure_payload_indexes(self) -> None:
+        """Create indexes for payload fields used in filters.
+
+        Qdrant can filter without indexes, but indexes make filtered retrieval
+        more realistic and scalable for an enterprise-style RAG system.
+        """
+        for field_name in self.KEYWORD_INDEX_FIELDS:
+            self._create_payload_index_if_possible(field_name, "keyword")
+
+        for field_name in self.INTEGER_INDEX_FIELDS:
+            self._create_payload_index_if_possible(field_name, "integer")
+
+    def _create_payload_index_if_possible(self, field_name: str, field_schema: str) -> None:
+        try:
+            self.client.create_payload_index(
+                collection_name=self.collection_name,
+                field_name=field_name,
+                field_schema=field_schema,
+            )
+        except Exception:
+            # Usually means the index already exists or the server version uses
+            # slightly different semantics. Filtering still works without this.
+            pass
 
     def clear(self) -> None:
         """Delete and recreate the collection."""
@@ -71,21 +121,27 @@ class QdrantVectorStore:
         chunk_index: int,
         text: str,
         embedding: List[float],
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.ensure_collection()
+
+        payload = {
+            "source_id": source_id,
+            "title": title,
+            "url": url,
+            "category": category,
+            "jurisdiction": jurisdiction,
+            "chunk_index": chunk_index,
+            "text": text,
+        }
+
+        if metadata:
+            payload.update(metadata)
 
         point = PointStruct(
             id=self._point_id(source_id=source_id, chunk_index=chunk_index),
             vector=embedding,
-            payload={
-                "source_id": source_id,
-                "title": title,
-                "url": url,
-                "category": category,
-                "jurisdiction": jurisdiction,
-                "chunk_index": chunk_index,
-                "text": text,
-            },
+            payload=payload,
         )
 
         self.client.upsert(
@@ -102,8 +158,81 @@ class QdrantVectorStore:
         )
         return int(result.count)
 
-    def search(self, query_embedding: List[float], top_k: int = 5) -> List[SearchResult]:
+    def build_filter(self, metadata_filters: Optional[MetadataFilters] = None) -> Optional[Filter]:
+        """Convert API/UI filter values into a Qdrant Filter."""
+        if not metadata_filters:
+            return None
+
+        must_conditions: List[FieldCondition] = []
+
+        self._add_match_filter(must_conditions, "source_id", metadata_filters.get("source_id"))
+        self._add_match_filter(must_conditions, "category", metadata_filters.get("category"))
+        self._add_match_filter(must_conditions, "document_type", metadata_filters.get("document_type"))
+        self._add_match_filter(must_conditions, "source_type", metadata_filters.get("source_type"))
+        self._add_match_filter(must_conditions, "jurisdiction_code", metadata_filters.get("jurisdiction_code"))
+        self._add_match_filter(must_conditions, "region", metadata_filters.get("region"))
+        self._add_match_filter(must_conditions, "publisher", metadata_filters.get("publisher"))
+        self._add_match_filter(must_conditions, "language", metadata_filters.get("language"))
+        self._add_match_filter(must_conditions, "legal_status", metadata_filters.get("legal_status"))
+        self._add_match_filter(must_conditions, "topics", metadata_filters.get("topic"))
+
+        year_from = metadata_filters.get("year_from")
+        year_to = metadata_filters.get("year_to")
+        if year_from is not None or year_to is not None:
+            range_kwargs: Dict[str, Any] = {}
+            if year_from is not None:
+                range_kwargs["gte"] = int(year_from)
+            if year_to is not None:
+                range_kwargs["lte"] = int(year_to)
+            must_conditions.append(
+                FieldCondition(
+                    key="year",
+                    range=Range(**range_kwargs),
+                )
+            )
+
+        if not must_conditions:
+            return None
+
+        return Filter(must=must_conditions)
+
+    def _add_match_filter(self, conditions: List[FieldCondition], key: str, value: Any) -> None:
+        if value is None or value == "" or value == []:
+            return
+
+        if isinstance(value, str):
+            values = [value]
+        elif isinstance(value, Sequence):
+            values = [item for item in value if item not in (None, "")]
+        else:
+            values = [value]
+
+        if not values:
+            return
+
+        if len(values) == 1:
+            conditions.append(
+                FieldCondition(
+                    key=key,
+                    match=MatchValue(value=values[0]),
+                )
+            )
+        else:
+            conditions.append(
+                FieldCondition(
+                    key=key,
+                    match=MatchAny(any=values),
+                )
+            )
+
+    def search(
+        self,
+        query_embedding: List[float],
+        top_k: int = 5,
+        metadata_filters: Optional[MetadataFilters] = None,
+    ) -> List[SearchResult]:
         self.ensure_collection()
+        query_filter = self.build_filter(metadata_filters)
 
         # qdrant-client's newer API uses query_points. Older versions used search.
         # Keeping a fallback makes the MVP more resilient across environments.
@@ -111,6 +240,7 @@ class QdrantVectorStore:
             result = self.client.query_points(
                 collection_name=self.collection_name,
                 query=query_embedding,
+                query_filter=query_filter,
                 limit=top_k,
                 with_payload=True,
                 with_vectors=False,
@@ -120,6 +250,7 @@ class QdrantVectorStore:
             points = self.client.search(
                 collection_name=self.collection_name,
                 query_vector=query_embedding,
+                query_filter=query_filter,
                 limit=top_k,
                 with_payload=True,
                 with_vectors=False,
@@ -135,7 +266,19 @@ class QdrantVectorStore:
                     "title": payload.get("title", ""),
                     "url": payload.get("url", ""),
                     "category": payload.get("category"),
+                    "document_type": payload.get("document_type"),
+                    "source_type": payload.get("source_type"),
                     "jurisdiction": payload.get("jurisdiction"),
+                    "jurisdiction_code": payload.get("jurisdiction_code"),
+                    "region": payload.get("region"),
+                    "publisher": payload.get("publisher"),
+                    "year": payload.get("year"),
+                    "page_start": payload.get("page_start"),
+                    "page_end": payload.get("page_end"),
+                    "language": payload.get("language"),
+                    "official": payload.get("official"),
+                    "legal_status": payload.get("legal_status"),
+                    "topics": payload.get("topics", []),
                     "chunk_index": int(payload.get("chunk_index", 0)),
                     "text": payload.get("text", ""),
                     "score": float(point.score or 0.0),

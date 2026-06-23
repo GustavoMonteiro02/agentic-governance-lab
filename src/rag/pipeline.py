@@ -1,6 +1,8 @@
 from typing import Any, Dict, List, Optional
 
+from src.config import settings
 from src.providers.gemini_provider import GeminiProvider
+from src.rag.hybrid_reranker import HybridReranker
 from src.rag.vector_store import MetadataFilters, QdrantVectorStore
 from src.schemas import ChatMessage
 
@@ -12,23 +14,33 @@ class RagPipeline:
     def __init__(self) -> None:
         self.provider = GeminiProvider()
         self.store = QdrantVectorStore()
+        self.reranker = HybridReranker(provider=self.provider)
 
     def answer(
         self,
         question: str,
         top_k: int = 5,
         metadata_filters: Optional[MetadataFilters] = None,
+        candidate_k: Optional[int] = None,
+        use_reranker: Optional[bool] = None,
+        vector_weight: Optional[float] = None,
+        metadata_weight: Optional[float] = None,
+        reranker_weight: Optional[float] = None,
     ) -> RagAnswer:
+        candidate_k = candidate_k or settings.rag_candidate_k
+        candidate_k = max(top_k, candidate_k)
+        use_reranker = settings.rag_enable_llm_reranker if use_reranker is None else use_reranker
+
         query_embedding = self.provider.embed_query(question)
-        results = self.store.search(
+        candidates = self.store.search(
             query_embedding=query_embedding,
-            top_k=top_k,
+            top_k=candidate_k,
             metadata_filters=metadata_filters,
         )
 
         applied_filters = metadata_filters or {}
 
-        if not results:
+        if not candidates:
             return {
                 "answer": (
                     "I could not find matching indexed documents. "
@@ -36,7 +48,24 @@ class RagPipeline:
                 ),
                 "sources": [],
                 "applied_filters": applied_filters,
+                "retrieval_strategy": {
+                    "type": "hybrid_reranking",
+                    "candidate_count": 0,
+                    "llm_reranker_status": "skipped_no_candidates",
+                },
             }
+
+        results, retrieval_strategy = self.reranker.rerank(
+            query=question,
+            candidates=candidates,
+            top_k=top_k,
+            metadata_filters=applied_filters,
+            use_llm_reranker=use_reranker,
+            reranker_max_candidates=settings.rag_reranker_max_candidates,
+            vector_weight=vector_weight if vector_weight is not None else settings.rag_vector_weight,
+            metadata_weight=metadata_weight if metadata_weight is not None else settings.rag_metadata_weight,
+            reranker_weight=reranker_weight if reranker_weight is not None else settings.rag_reranker_weight,
+        )
 
         context_blocks: List[str] = []
         sources: List[Dict[str, Any]] = []
@@ -55,9 +84,16 @@ class RagPipeline:
                 f"legal_status={result.get('legal_status')} | "
                 f"topics={', '.join(result.get('topics') or [])}"
             )
+            score_line = (
+                f"hybrid_score={result.get('hybrid_score', 0.0):.4f} | "
+                f"vector_score={result.get('vector_score', 0.0):.4f} | "
+                f"metadata_score={result.get('metadata_score', 0.0):.4f} | "
+                f"reranker_score={result.get('reranker_score', 0.0):.4f}"
+            )
             context_blocks.append(
-                f"[{source_label}] {result['title']} | chunk {result['chunk_index']} | "
-                f"score {result['score']:.4f}\nMetadata: {metadata_line}\n\n{result['text']}"
+                f"[{source_label}] {result['title']} | chunk {result['chunk_index']}\n"
+                f"Scores: {score_line}\n"
+                f"Metadata: {metadata_line}\n\n{result['text']}"
             )
             sources.append(
                 {
@@ -79,7 +115,13 @@ class RagPipeline:
                     "legal_status": result.get("legal_status"),
                     "topics": result.get("topics") or [],
                     "chunk_index": result["chunk_index"],
-                    "score": result["score"],
+                    "score": result.get("hybrid_score", result.get("score", 0.0)),
+                    "hybrid_score": result.get("hybrid_score", 0.0),
+                    "vector_score": result.get("vector_score", 0.0),
+                    "vector_score_raw": result.get("vector_score_raw", 0.0),
+                    "metadata_score": result.get("metadata_score", 0.0),
+                    "reranker_score": result.get("reranker_score", 0.0),
+                    "metadata_matched_terms": result.get("metadata_matched_terms", []),
                     "preview": result["text"][:350],
                 }
             )
@@ -104,6 +146,9 @@ Question:
 Applied metadata filters:
 {filter_note}
 
+Retrieval strategy:
+{retrieval_strategy}
+
 Context:
 {context}
 """.strip()
@@ -115,7 +160,12 @@ Context:
             ]
         )
 
-        return {"answer": answer, "sources": sources, "applied_filters": applied_filters}
+        return {
+            "answer": answer,
+            "sources": sources,
+            "applied_filters": applied_filters,
+            "retrieval_strategy": retrieval_strategy,
+        }
 
     def _format_filter_note(self, filters: MetadataFilters) -> str:
         if not filters:

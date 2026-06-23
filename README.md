@@ -1,8 +1,8 @@
-# Gemini Agent MVP — Chat + Metadata-Filtered RAG + Qdrant
+# Gemini Agent MVP — Chat + Hybrid-Reranked RAG + Qdrant
 
 This project started as a simple Gemini chat MVP and now includes a RAG layer over public AI governance and legal documents using **Qdrant** as the vector database.
 
-The current version adds **rich metadata** and **payload filters**, so retrieval can be restricted by document, category, jurisdiction, source type, topic, year, and other fields.
+The current version adds **hybrid reranking** on top of metadata-filtered Qdrant retrieval.
 
 ## What is included
 
@@ -19,6 +19,10 @@ The current version adds **rich metadata** and **payload filters**, so retrieval
 - Docker Compose for local Qdrant
 - Public source list in `data/sources.json`
 - Metadata on every indexed chunk
+- **Hybrid reranking** using:
+  - Qdrant vector similarity
+  - deterministic metadata scoring
+  - optional Gemini LLM reranker scoring
 
 ## Current RAG sources
 
@@ -69,7 +73,51 @@ This gives you both:
 ```text
 semantic search by meaning
 + deterministic filtering by metadata
++ hybrid reranking for better final source selection
 ```
+
+## How hybrid reranking works
+
+The RAG pipeline now uses two stages:
+
+```text
+User question
+ ↓
+Gemini query embedding
+ ↓
+Qdrant vector search retrieves candidate_k chunks, for example 20
+ ↓
+Hybrid reranker scores each candidate
+ ↓
+Top_k final chunks are selected, for example 5
+ ↓
+Gemini answers using only those selected chunks
+```
+
+The hybrid score combines three signals:
+
+```text
+hybrid_score = vector_weight * vector_score
+             + metadata_weight * metadata_score
+             + reranker_weight * reranker_score
+```
+
+Default weights:
+
+```env
+RAG_VECTOR_WEIGHT=0.55
+RAG_METADATA_WEIGHT=0.20
+RAG_RERANKER_WEIGHT=0.25
+```
+
+### Score meanings
+
+- `vector_score`: normalized semantic similarity from Qdrant.
+- `metadata_score`: deterministic score based on query overlap with title, topics, jurisdiction, category, legal status, source type, etc.
+- `reranker_score`: optional Gemini LLM score from 0.0 to 1.0 for how directly the chunk answers the question.
+- `hybrid_score`: final score used to sort the sources.
+
+This is useful because vector search is fast but can retrieve chunks that are only semantically similar. The reranker improves precision before the answer generation step.
 
 ## Setup
 
@@ -97,6 +145,17 @@ QDRANT_TIMEOUT_SECONDS=20
 ```
 
 For local Docker Qdrant, leave `QDRANT_API_KEY` empty.
+
+Hybrid reranking settings:
+
+```env
+RAG_CANDIDATE_K=20
+RAG_ENABLE_LLM_RERANKER=true
+RAG_RERANKER_MAX_CANDIDATES=12
+RAG_VECTOR_WEIGHT=0.55
+RAG_METADATA_WEIGHT=0.20
+RAG_RERANKER_WEIGHT=0.25
+```
 
 ## Start Qdrant locally
 
@@ -126,7 +185,9 @@ python -m src.chat_cli
 
 ## Build the RAG index in Qdrant
 
-Because this version changed the payload schema, recreate the index:
+If you already indexed the previous metadata version, you do **not necessarily** need to re-index for reranking, because reranking uses the existing payload fields.
+
+If you want a clean rebuild:
 
 ```bash
 python -m scripts.download_sources
@@ -159,6 +220,8 @@ What are the main NIST AI RMF functions?
 What risks does the NIST Generative AI Profile mention?
 ```
 
+The CLI prints the final answer, retrieval strategy, and per-source scores.
+
 ## Run API server and UI
 
 ```bash
@@ -182,9 +245,12 @@ The UI has two modes:
 - **RAG Chat**: asks questions over indexed documents and displays retrieved sources.
 - **Normal Chat**: talks directly with Gemini without retrieval.
 
-The RAG UI now includes filters for:
+The RAG UI includes controls for:
 
 ```text
+Final sources
+Qdrant candidates
+LLM reranker on/off
 Document
 Category
 Jurisdiction
@@ -192,6 +258,20 @@ Source type
 Topic
 Year from
 Year to
+Vector weight
+Metadata weight
+Reranker weight
+```
+
+Each returned source displays:
+
+```text
+Hybrid score
+Vector score
+Metadata score
+Reranker score
+Matched metadata terms
+Preview
 ```
 
 ## API endpoints
@@ -233,18 +313,23 @@ POST `/chat`
 }
 ```
 
-### RAG endpoint without filters
+### RAG endpoint with hybrid reranking
 
 POST `/rag/chat`
 
 ```json
 {
   "question": "What practices are prohibited under the EU AI Act?",
-  "top_k": 5
+  "top_k": 5,
+  "candidate_k": 20,
+  "use_reranker": true,
+  "vector_weight": 0.55,
+  "metadata_weight": 0.2,
+  "reranker_weight": 0.25
 }
 ```
 
-### RAG endpoint with metadata filters
+### RAG endpoint with metadata filters and hybrid reranking
 
 POST `/rag/chat`
 
@@ -252,6 +337,11 @@ POST `/rag/chat`
 {
   "question": "What does the document say about high-risk AI systems?",
   "top_k": 5,
+  "candidate_k": 20,
+  "use_reranker": true,
+  "vector_weight": 0.55,
+  "metadata_weight": 0.2,
+  "reranker_weight": 0.25,
   "filters": {
     "source_id": "eu_ai_act_2024",
     "category": "law",
@@ -263,83 +353,85 @@ POST `/rag/chat`
 }
 ```
 
-Supported filters:
+Example response shape:
 
-```text
-source_id
-category
-document_type
-source_type
-jurisdiction_code
-region
-publisher
-language
-legal_status
-topic
-year_from
-year_to
+```json
+{
+  "answer": "...",
+  "sources": [
+    {
+      "label": "S1",
+      "title": "EU AI Act - Regulation (EU) 2024/1689",
+      "hybrid_score": 0.8761,
+      "vector_score": 0.7523,
+      "metadata_score": 0.3500,
+      "reranker_score": 0.9200,
+      "metadata_matched_terms": ["act", "high", "risk"]
+    }
+  ],
+  "applied_filters": {},
+  "retrieval_strategy": {
+    "type": "hybrid_reranking",
+    "first_stage": "qdrant_vector_search",
+    "second_stage": "weighted_hybrid_reranking",
+    "use_llm_reranker": true,
+    "candidate_count": 20,
+    "llm_reranked_count": 12,
+    "weights": {
+      "vector": 0.55,
+      "metadata": 0.2,
+      "reranker": 0.25
+    },
+    "llm_reranker_status": "ok"
+  }
+}
 ```
 
-## MVP architecture
+## Project structure
 
 ```text
-User
- ↓
-CLI or FastAPI/UI
- ↓
-RAG Pipeline
- ↓
-Gemini embedding for query
- ↓
-Qdrant vector search + payload filters
- ↓
-Relevant chunks with metadata
- ↓
-Gemini chat model
- ↓
-Answer with source labels and metadata
+gemini-agent-mvp/
+  README.md
+  requirements.txt
+  docker-compose.yml
+  .env.example
+  data/
+    sources.json
+  scripts/
+    check_qdrant.py
+    download_sources.py
+    ingest_rag.py
+    query_rag.py
+  src/
+    api.py
+    chat_cli.py
+    config.py
+    schemas.py
+    providers/
+      gemini_provider.py
+    rag/
+      chunking.py
+      hybrid_reranker.py
+      loaders.py
+      pipeline.py
+      vector_store.py
+  web/
+    index.html
+    static/
+      app.js
+      styles.css
 ```
 
-## Why metadata matters
+## Important note
 
-Embeddings are good at semantic similarity, but they do not reliably enforce business constraints.
+This is a technical RAG prototype for AI governance and legal documents. It is **not legal advice**.
 
-For example, this question:
+For the next step, you can add:
 
 ```text
-What does EU law say about prohibited AI practices?
+upload PDFs from UI
+manual metadata form before indexing
+page-level citations
+RAG evaluation dataset
+Qdrant hybrid dense + sparse search
 ```
-
-should probably search only:
-
-```text
-jurisdiction_code = EU
-category = law
-topic = prohibited_practices
-```
-
-That is why production RAG systems usually combine:
-
-```text
-vector similarity
-+ metadata filtering
-+ reranking/evaluation later
-```
-
-## Why Qdrant?
-
-Qdrant stores vectors and payload metadata together, supports collections, and supports filtering by payload fields. That makes it much closer to a real RAG vector database than the previous SQLite-only MVP.
-
-## Important notes
-
-This is not legal advice. It is a technical RAG prototype over public AI governance documents.
-
-## Next recommended steps
-
-1. Add document upload through the UI.
-2. Add page-level citations with clickable page references.
-3. Add reranking after Qdrant retrieval.
-4. Add evaluation questions and expected answers.
-5. Add LangGraph orchestration.
-6. Add MCP tools for external sources.
-7. Add authentication if this becomes a real app.

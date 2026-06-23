@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 STATIC_DIR = WEB_DIR / "static"
 
-app = FastAPI(title="Gemini Agent MVP", version="0.5.0")
+app = FastAPI(title="Gemini Agent MVP", version="0.6.0")
 provider = GeminiProvider()
 rag_pipeline = RagPipeline()
 
@@ -94,6 +94,11 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
             question=request.question,
             top_k=request.top_k,
             metadata_filters=metadata_filters,
+            candidate_k=request.candidate_k,
+            use_reranker=request.use_reranker,
+            vector_weight=request.vector_weight,
+            metadata_weight=request.metadata_weight,
+            reranker_weight=request.reranker_weight,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

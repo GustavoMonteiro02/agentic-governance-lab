@@ -11,6 +11,11 @@ const inputEl = document.getElementById("questionInput");
 const sendButton = document.getElementById("sendButton");
 const clearButton = document.getElementById("clearButton");
 const topKEl = document.getElementById("topK");
+const candidateKEl = document.getElementById("candidateK");
+const useRerankerEl = document.getElementById("useReranker");
+const vectorWeightEl = document.getElementById("vectorWeight");
+const metadataWeightEl = document.getElementById("metadataWeight");
+const rerankerWeightEl = document.getElementById("rerankerWeight");
 const ragControlsEl = document.getElementById("ragControls");
 const chatControlsEl = document.getElementById("chatControls");
 const systemPromptEl = document.getElementById("systemPrompt");
@@ -62,9 +67,9 @@ function renderEmptyState() {
 
   messagesEl.innerHTML = `
     <div class="empty-state">
-      <strong>${state.mode === "rag" ? "RAG mode" : "Normal chat mode"}</strong>
+      <strong>${state.mode === "rag" ? "Hybrid RAG mode" : "Normal chat mode"}</strong>
       <p>${state.mode === "rag"
-        ? "Ask questions over indexed AI governance/legal documents. Use filters to restrict retrieval by document, category, jurisdiction, source type, topic, or year."
+        ? "Qdrant retrieves candidates, then hybrid reranking combines vector similarity, metadata relevance, and an optional Gemini reranker before answering."
         : "Chat directly with Gemini without retrieval."}</p>
       <p><strong>Try:</strong></p>
       <ul>${examples.map((example) => `<li>${example}</li>`).join("")}</ul>
@@ -80,7 +85,7 @@ function clearMessages() {
   renderEmptyState();
 }
 
-function appendMessage({ role, content, meta = "", sources = [], appliedFilters = {}, isError = false }) {
+function appendMessage({ role, content, meta = "", sources = [], appliedFilters = {}, retrievalStrategy = null, isError = false }) {
   const emptyState = messagesEl.querySelector(".empty-state");
   if (emptyState) emptyState.remove();
 
@@ -94,14 +99,19 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
 
   const appliedFiltersEl = node.querySelector(".applied-filters");
   const activeFilters = Object.entries(appliedFilters || {}).filter(([, value]) => value !== null && value !== "");
-  if (activeFilters.length === 0) {
+  const strategyHtml = retrievalStrategy ? renderStrategy(retrievalStrategy) : "";
+
+  if (activeFilters.length === 0 && !strategyHtml) {
     appliedFiltersEl.remove();
   } else {
     appliedFiltersEl.innerHTML = `
-      <strong>Applied filters</strong>
-      <div class="filter-tags">
-        ${activeFilters.map(([key, value]) => `<span>${escapeHtml(key)}: ${escapeHtml(String(value))}</span>`).join("")}
-      </div>
+      ${strategyHtml}
+      ${activeFilters.length > 0 ? `
+        <strong>Applied filters</strong>
+        <div class="filter-tags">
+          ${activeFilters.map(([key, value]) => `<span>${escapeHtml(key)}: ${escapeHtml(String(value))}</span>`).join("")}
+        </div>
+      ` : ""}
     `;
   }
 
@@ -111,6 +121,9 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
   } else {
     sourcesEl.innerHTML = sources.map((source) => {
       const topics = Array.isArray(source.topics) ? source.topics.join(", ") : "";
+      const matchedTerms = Array.isArray(source.metadata_matched_terms)
+        ? source.metadata_matched_terms.join(", ")
+        : "";
       return `
         <div class="source-card">
           <a href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">
@@ -121,10 +134,16 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
             ${escapeHtml(source.jurisdiction_code || source.jurisdiction || "unknown")} ·
             ${escapeHtml(String(source.year || "n/a"))} ·
             pages ${escapeHtml(formatPages(source))} ·
-            chunk ${escapeHtml(String(source.chunk_index))} ·
-            score ${Number(source.score).toFixed(4)}
+            chunk ${escapeHtml(String(source.chunk_index))}
           </small>
+          <div class="score-grid">
+            <span>Hybrid <strong>${formatScore(source.hybrid_score ?? source.score)}</strong></span>
+            <span>Vector <strong>${formatScore(source.vector_score)}</strong></span>
+            <span>Metadata <strong>${formatScore(source.metadata_score)}</strong></span>
+            <span>Reranker <strong>${formatScore(source.reranker_score)}</strong></span>
+          </div>
           <small>${escapeHtml(source.source_type || "")} ${topics ? "· " + escapeHtml(topics) : ""}</small>
+          ${matchedTerms ? `<small>Metadata matched terms: ${escapeHtml(matchedTerms)}</small>` : ""}
           <p>${escapeHtml(source.preview || "")}</p>
         </div>
       `;
@@ -133,6 +152,25 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
 
   messagesEl.appendChild(node);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function renderStrategy(strategy) {
+  const weights = strategy.weights || {};
+  return `
+    <strong>Retrieval strategy</strong>
+    <div class="filter-tags">
+      <span>${escapeHtml(strategy.type || "hybrid_reranking")}</span>
+      <span>candidates: ${escapeHtml(String(strategy.candidate_count ?? "n/a"))}</span>
+      <span>LLM reranked: ${escapeHtml(String(strategy.llm_reranked_count ?? 0))}</span>
+      <span>reranker: ${escapeHtml(String(strategy.llm_reranker_status || "unknown"))}</span>
+      <span>w: v=${escapeHtml(String(weights.vector ?? "n/a"))}, m=${escapeHtml(String(weights.metadata ?? "n/a"))}, r=${escapeHtml(String(weights.reranker ?? "n/a"))}</span>
+    </div>
+  `;
+}
+
+function formatScore(value) {
+  const number = Number(value || 0);
+  return number.toFixed(4);
 }
 
 function formatPages(source) {
@@ -228,6 +266,11 @@ async function sendRagQuestion(question) {
   const requestBody = {
     question,
     top_k: Number(topKEl.value),
+    candidate_k: Number(candidateKEl.value),
+    use_reranker: Boolean(useRerankerEl.checked),
+    vector_weight: Number(vectorWeightEl.value),
+    metadata_weight: Number(metadataWeightEl.value),
+    reranker_weight: Number(rerankerWeightEl.value),
     filters: Object.keys(filterPayload).length > 0 ? filterPayload : null,
   };
 
@@ -248,6 +291,7 @@ async function sendRagQuestion(question) {
     meta: `${data.sources.length} source(s)`,
     sources: data.sources,
     appliedFilters: data.applied_filters,
+    retrievalStrategy: data.retrieval_strategy,
   });
 }
 

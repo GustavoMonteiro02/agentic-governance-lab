@@ -43,6 +43,11 @@ class RagFilters(BaseModel):
 class RagChatRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=10)
+    candidate_k: int = Field(default=20, ge=1, le=50)
+    use_reranker: bool = True
+    vector_weight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    metadata_weight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    reranker_weight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     filters: Optional[RagFilters] = None
 
 
@@ -66,6 +71,12 @@ class RagSource(BaseModel):
     topics: List[str] = Field(default_factory=list)
     chunk_index: int
     score: float
+    hybrid_score: float = 0.0
+    vector_score: float = 0.0
+    vector_score_raw: float = 0.0
+    metadata_score: float = 0.0
+    reranker_score: float = 0.0
+    metadata_matched_terms: List[str] = Field(default_factory=list)
     preview: str
 
 
@@ -73,6 +84,7 @@ class RagChatResponse(BaseModel):
     answer: str
     sources: List[RagSource]
     applied_filters: Dict[str, Any] = Field(default_factory=dict)
+    retrieval_strategy: Dict[str, Any] = Field(default_factory=dict)
 
 
 class MetadataOption(BaseModel):

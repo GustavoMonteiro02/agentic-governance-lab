@@ -23,8 +23,8 @@ MetadataFilters = Dict[str, Any]
 class QdrantVectorStore:
     """Qdrant-backed vector store for the RAG MVP.
 
-    This version stores rich metadata in the Qdrant payload and supports
-    metadata filtering during vector search.
+    It stores Gemini embeddings plus rich metadata in Qdrant payloads and
+    supports deterministic metadata filters during vector retrieval.
     """
 
     KEYWORD_INDEX_FIELDS = [
@@ -259,6 +259,7 @@ class QdrantVectorStore:
         scored: List[SearchResult] = []
         for point in points:
             payload = point.payload or {}
+            vector_score = float(point.score or 0.0)
             scored.append(
                 {
                     "id": str(point.id),
@@ -281,7 +282,10 @@ class QdrantVectorStore:
                     "topics": payload.get("topics", []),
                     "chunk_index": int(payload.get("chunk_index", 0)),
                     "text": payload.get("text", ""),
-                    "score": float(point.score or 0.0),
+                    # Backwards-compatible generic score. The pipeline overwrites
+                    # it with hybrid_score after reranking.
+                    "score": vector_score,
+                    "vector_score": vector_score,
                 }
             )
 

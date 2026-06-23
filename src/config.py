@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     qdrant_collection_name: str = "ai_law_documents"
     qdrant_timeout_seconds: int = 20
 
+    # Hybrid reranking settings
+    rag_candidate_k: int = 20
+    rag_enable_llm_reranker: bool = True
+    rag_reranker_max_candidates: int = 12
+    rag_vector_weight: float = 0.55
+    rag_metadata_weight: float = 0.20
+    rag_reranker_weight: float = 0.25
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

@@ -1,29 +1,43 @@
+import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.agent.orchestrator import GovernanceAgentOrchestrator
+from src.agent.structured_outputs import AgentRunResponse
+from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
+from src.guardrails import GuardrailEngine
+from src.observability.tracing import TraceLogger
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.loaders import load_sources
 from src.rag.pipeline import RagPipeline
 from src.schemas import (
+    AgentAnalyzeRequest,
     ChatRequest,
     ChatResponse,
+    DocumentUploadResponse,
     MetadataOption,
     RagChatRequest,
     RagChatResponse,
     RagMetadataResponse,
+    ReviewDecisionRequest,
+    ReviewDecisionResponse,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 STATIC_DIR = WEB_DIR / "static"
+REVIEWS_PATH = BASE_DIR / "data" / "reviews.jsonl"
 
-app = FastAPI(title="Gemini Agent MVP", version="0.6.0")
+app = FastAPI(title="AI Governance Agent Workbench", version="1.0.0")
 provider = GeminiProvider()
 rag_pipeline = RagPipeline()
+guardrails = GuardrailEngine()
+trace_logger = TraceLogger()
+agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -31,7 +45,6 @@ if STATIC_DIR.exists():
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
-    """Serve the simple testing UI."""
     index_file = WEB_DIR / "index.html"
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="UI index.html not found.")
@@ -40,7 +53,12 @@ def index() -> FileResponse:
 
 @app.get("/health")
 def health() -> Dict[str, str]:
-    return {"status": "ok", "provider": provider.provider_name, "model": provider.model}
+    return {
+        "status": "ok",
+        "provider": provider.provider_name,
+        "model": provider.model,
+        "app": "AI Governance Agent Workbench",
+    }
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -50,11 +68,7 @@ def chat(request: ChatRequest) -> ChatResponse:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    return ChatResponse(
-        provider=provider.provider_name,
-        model=provider.model,
-        answer=answer,
-    )
+    return ChatResponse(provider=provider.provider_name, model=provider.model, answer=answer)
 
 
 @app.get("/rag/stats")
@@ -68,17 +82,14 @@ def rag_stats() -> Dict[str, object]:
         "vector_store": "qdrant",
         "collection": rag_pipeline.store.collection_name,
         "chunks": count,
+        "retrieval": "dense + lexical hybrid search + hybrid reranking",
     }
 
 
 @app.get("/rag/metadata", response_model=RagMetadataResponse)
 def rag_metadata() -> RagMetadataResponse:
-    """Return available metadata values from the source catalog.
-
-    The UI uses this to populate filters before querying Qdrant.
-    """
     try:
-        sources = load_sources()
+        sources = load_sources() + load_uploaded_sources()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -88,30 +99,143 @@ def rag_metadata() -> RagMetadataResponse:
 
 @app.post("/rag/chat", response_model=RagChatResponse)
 def rag_chat(request: RagChatRequest) -> RagChatResponse:
+    run_id = trace_logger.start_run(
+        "rag_chat",
+        {
+            "question": request.question,
+            "top_k": request.top_k,
+            "candidate_k": request.candidate_k,
+            "retrieval_mode": request.retrieval_mode,
+            "filters": request.filters.cleaned() if request.filters else {},
+        },
+    )
     try:
+        input_guardrails = guardrails.check_input(request.question)
+        trace_logger.add_event(run_id, "guardrail_input", input_guardrails)
         metadata_filters = request.filters.cleaned() if request.filters else {}
         result = rag_pipeline.answer(
             question=request.question,
             top_k=request.top_k,
             metadata_filters=metadata_filters,
             candidate_k=request.candidate_k,
+            retrieval_mode=request.retrieval_mode,
             use_reranker=request.use_reranker,
             vector_weight=request.vector_weight,
             metadata_weight=request.metadata_weight,
             reranker_weight=request.reranker_weight,
         )
+        output_guardrails = guardrails.check_rag_answer(result.get("answer", ""), result.get("sources", []))
+        trace_logger.add_event(run_id, "retrieval", result.get("retrieval_strategy", {}))
+        trace_logger.add_event(run_id, "guardrail_output", output_guardrails)
+        result["guardrails"] = {"input": input_guardrails, "output": output_guardrails}
+        result["trace_id"] = run_id
+        trace_logger.end_run(
+            run_id,
+            status="success",
+            output={
+                "source_count": len(result.get("sources", [])),
+                "requires_human_review": input_guardrails.get("requires_human_review") or output_guardrails.get("requires_human_review"),
+            },
+        )
     except Exception as exc:
+        trace_logger.end_run(run_id, status="error", error=str(exc))
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return RagChatResponse(**result)
 
 
+@app.post("/agent/analyze", response_model=AgentRunResponse)
+def agent_analyze(request: AgentAnalyzeRequest) -> AgentRunResponse:
+    try:
+        metadata_filters = request.filters.cleaned() if request.filters else {}
+        return agent.analyze(
+            system_description=request.system_description,
+            question=request.question,
+            top_k=request.top_k,
+            candidate_k=request.candidate_k,
+            retrieval_mode=request.retrieval_mode,
+            filters=metadata_filters,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/documents/upload", response_model=DocumentUploadResponse)
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str = Form("law"),
+    document_type: str = Form("uploaded_document"),
+    source_type: str = Form("user_upload"),
+    jurisdiction: str = Form("Unknown"),
+    jurisdiction_code: str = Form("CUSTOM"),
+    region: str = Form("custom"),
+    publisher: str = Form("User uploaded"),
+    year: int = Form(2026),
+    language: str = Form("en"),
+    legal_status: str = Form("reference"),
+    topics: str = Form("custom"),
+    official: bool = Form(False),
+) -> DocumentUploadResponse:
+    run_id = trace_logger.start_run("document_upload", {"title": title, "filename": file.filename})
+    try:
+        topic_list = [item.strip() for item in topics.split(",") if item.strip()]
+        result = await ingest_uploaded_document(
+            file=file,
+            title=title,
+            category=category,
+            document_type=document_type,
+            source_type=source_type,
+            jurisdiction=jurisdiction,
+            jurisdiction_code=jurisdiction_code,
+            region=region,
+            publisher=publisher,
+            year=year,
+            language=language,
+            legal_status=legal_status,
+            topics=topic_list,
+            official=official,
+        )
+        trace_logger.end_run(run_id, status="success", output=result)
+        return DocumentUploadResponse(**result)
+    except Exception as exc:
+        trace_logger.end_run(run_id, status="error", error=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/traces")
+def list_traces(limit: int = 50) -> List[Dict[str, Any]]:
+    return trace_logger.list_traces(limit=limit)
+
+
+@app.get("/traces/{run_id}")
+def get_trace(run_id: str) -> Dict[str, Any]:
+    trace = trace_logger.get_trace(run_id)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return trace
+
+
+@app.post("/reviews/decision", response_model=ReviewDecisionResponse)
+def review_decision(request: ReviewDecisionRequest) -> ReviewDecisionResponse:
+    REVIEWS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    record = request.model_dump()
+    REVIEWS_PATH.open("a", encoding="utf-8").write(json.dumps(record, ensure_ascii=False) + "\n")
+    trace_logger.add_event(
+        request.trace_id,
+        "human_review_submitted",
+        {"approved": request.approved, "reviewer": request.reviewer, "notes": request.notes},
+    )
+    return ReviewDecisionResponse(
+        trace_id=request.trace_id,
+        approved=request.approved,
+        status="approved" if request.approved else "rejected_or_needs_changes",
+    )
+
+
 def build_metadata_options(sources: List[Dict[str, Any]]) -> Dict[str, List[MetadataOption]]:
     return {
-        "source_id": [
-            MetadataOption(value=source["id"], label=source["title"])
-            for source in sources
-        ],
+        "source_id": [MetadataOption(value=source["id"], label=source.get("title", source["id"])) for source in sources],
         "category": unique_options(sources, "category"),
         "document_type": unique_options(sources, "document_type"),
         "source_type": unique_options(sources, "source_type"),
@@ -125,7 +249,7 @@ def build_metadata_options(sources: List[Dict[str, Any]]) -> Dict[str, List[Meta
 
 
 def unique_options(sources: List[Dict[str, Any]], field: str) -> List[MetadataOption]:
-    values = sorted({str(source[field]) for source in sources if source.get(field) is not None})
+    values = sorted({str(source.get(field)) for source in sources if source.get(field) is not None})
     return [MetadataOption(value=value, label=humanize(value)) for value in values]
 
 

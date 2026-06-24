@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 
 Role = Literal["system", "user", "assistant"]
+RetrievalMode = Literal["vector", "hybrid"]
 
 
 class ChatMessage(BaseModel):
@@ -43,7 +44,8 @@ class RagFilters(BaseModel):
 class RagChatRequest(BaseModel):
     question: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=10)
-    candidate_k: int = Field(default=20, ge=1, le=50)
+    candidate_k: int = Field(default=20, ge=1, le=80)
+    retrieval_mode: RetrievalMode = "hybrid"
     use_reranker: bool = True
     vector_weight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     metadata_weight: Optional[float] = Field(default=None, ge=0.0, le=1.0)
@@ -74,9 +76,11 @@ class RagSource(BaseModel):
     hybrid_score: float = 0.0
     vector_score: float = 0.0
     vector_score_raw: float = 0.0
+    keyword_score: float = 0.0
     metadata_score: float = 0.0
     reranker_score: float = 0.0
     metadata_matched_terms: List[str] = Field(default_factory=list)
+    retrieval_sources: List[str] = Field(default_factory=list)
     preview: str
 
 
@@ -85,6 +89,8 @@ class RagChatResponse(BaseModel):
     sources: List[RagSource]
     applied_filters: Dict[str, Any] = Field(default_factory=dict)
     retrieval_strategy: Dict[str, Any] = Field(default_factory=dict)
+    guardrails: Dict[str, Any] = Field(default_factory=dict)
+    trace_id: Optional[str] = None
 
 
 class MetadataOption(BaseModel):
@@ -95,3 +101,42 @@ class MetadataOption(BaseModel):
 class RagMetadataResponse(BaseModel):
     sources: List[Dict[str, Any]]
     options: Dict[str, List[MetadataOption]]
+
+
+class AgentAnalyzeRequest(BaseModel):
+    system_description: str = Field(min_length=1)
+    question: Optional[str] = None
+    top_k: int = Field(default=5, ge=1, le=10)
+    candidate_k: int = Field(default=25, ge=1, le=80)
+    retrieval_mode: RetrievalMode = "hybrid"
+    filters: Optional[RagFilters] = None
+
+
+class ReviewDecisionRequest(BaseModel):
+    trace_id: str
+    approved: bool
+    reviewer: str = "human_reviewer"
+    notes: Optional[str] = None
+
+
+class ReviewDecisionResponse(BaseModel):
+    trace_id: str
+    status: str
+    approved: bool
+
+
+class DocumentUploadResponse(BaseModel):
+    source_id: str
+    title: str
+    chunks_indexed: int
+    metadata: Dict[str, Any]
+
+
+class TraceSummary(BaseModel):
+    run_id: str
+    run_type: str
+    status: str
+    started_at: float
+    duration_ms: Optional[int] = None
+    event_count: int
+    question: str = ""

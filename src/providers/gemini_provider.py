@@ -1,4 +1,6 @@
-from typing import List, Optional, Tuple
+import json
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 from google import genai
 from google.genai import types
@@ -66,6 +68,24 @@ class GeminiProvider:
         )
 
         return response.text or ""
+
+
+    def chat_json(self, messages: List[ChatMessage]) -> Dict[str, Any]:
+        """Call the model and parse a JSON object from the response."""
+        text = self.chat(messages)
+        cleaned = text.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?", "", cleaned, flags=re.IGNORECASE).strip()
+            cleaned = re.sub(r"```$", "", cleaned).strip()
+
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError:
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start == -1 or end == -1 or end <= start:
+                raise
+            return json.loads(cleaned[start : end + 1])
 
     def _extract_embedding_values(self, result: object) -> List[float]:
         """Extract embedding values defensively across SDK response shapes."""

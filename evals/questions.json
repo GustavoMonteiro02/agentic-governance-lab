@@ -1,0 +1,34 @@
+[
+  {
+    "id": "ai_act_prohibited_practices",
+    "type": "rag",
+    "question": "What practices are prohibited under the EU AI Act?",
+    "expected_source_ids": ["eu_ai_act_2024"],
+    "must_contain_any": ["prohibited", "unacceptable", "AI Act"],
+    "filters": {"source_id": "eu_ai_act_2024"}
+  },
+  {
+    "id": "ai_act_high_risk",
+    "type": "rag",
+    "question": "What does the EU AI Act say about high-risk AI systems?",
+    "expected_source_ids": ["eu_ai_act_2024"],
+    "must_contain_any": ["high-risk", "risk management", "obligations"],
+    "filters": {"source_id": "eu_ai_act_2024"}
+  },
+  {
+    "id": "gdpr_ai_training_data",
+    "type": "rag",
+    "question": "How is GDPR relevant when personal data is used to train an AI system?",
+    "expected_source_ids": ["gdpr_2016"],
+    "must_contain_any": ["personal data", "lawful", "processing", "data subject"],
+    "filters": {"source_id": "gdpr_2016"}
+  },
+  {
+    "id": "agent_recruitment_ai",
+    "type": "agent",
+    "system_description": "An AI system screens candidates for software engineering jobs by scoring CVs, ranking applicants, and recommending who should be interviewed.",
+    "question": "Assess whether this AI system may be high-risk and list governance next steps.",
+    "expected_risk_levels": ["high", "unknown"],
+    "expected_source_ids": ["eu_ai_act_2024"]
+  }
+]

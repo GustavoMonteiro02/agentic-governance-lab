@@ -1,123 +1,318 @@
-# Gemini Agent MVP — Chat + Hybrid-Reranked RAG + Qdrant
+# AI Governance Agent Workbench
 
-This project started as a simple Gemini chat MVP and now includes a RAG layer over public AI governance and legal documents using **Qdrant** as the vector database.
+An agentic AI portfolio project that started as a Gemini chat MVP and evolved into an **AI governance / AI law agent workbench**.
 
-The current version adds **hybrid reranking** on top of metadata-filtered Qdrant retrieval.
+It demonstrates:
 
-## What is included
-
-- CLI chat with Gemini
-- FastAPI `/chat` endpoint
-- Simple browser UI for normal chat and RAG
-- RAG CLI over indexed documents
-- FastAPI `/rag/chat` endpoint
-- FastAPI `/rag/stats` endpoint
-- FastAPI `/rag/metadata` endpoint
-- Gemini embeddings
+- Gemini chat provider
 - Qdrant vector database
-- Qdrant payload indexes for filter fields
-- Docker Compose for local Qdrant
-- Public source list in `data/sources.json`
-- Metadata on every indexed chunk
-- **Hybrid reranking** using:
-  - Qdrant vector similarity
-  - deterministic metadata scoring
-  - optional Gemini LLM reranker scoring
+- metadata-aware RAG
+- real hybrid retrieval: dense vector search + lexical keyword candidate retrieval + RRF fusion
+- hybrid reranking: vector score + metadata score + optional Gemini reranker score
+- LangGraph agent orchestration with sequential fallback
+- typed tool-calling layer
+- structured outputs with Pydantic
+- guardrails for grounded legal/governance answers
+- human-in-the-loop review decision
+- observability/tracing dashboard endpoints
+- document upload + metadata form
+- custom MCP server exposing project tools
+- evaluation suite
 
-## Current RAG sources
+> This is a technical AI governance prototype, not legal advice.
 
-The starter corpus includes public documents about AI regulation and governance:
+---
 
-- EU AI Act — Regulation (EU) 2024/1689
-- GDPR — Regulation (EU) 2016/679
-- NIST AI Risk Management Framework 1.0
-- NIST AI 600-1 Generative AI Profile
-- OECD Recommendation on Artificial Intelligence, 2024 update
+## Architecture
 
-## Metadata model
+```text
+User / UI
+  ↓
+FastAPI
+  ↓
+Agent Orchestrator
+  ↓
+Tool Layer
+  ├── classify_ai_system
+  ├── search_documents
+  └── generate_checklist
+  ↓
+RAG Pipeline
+  ├── Gemini embeddings
+  ├── Qdrant dense vector search
+  ├── Qdrant payload lexical scan / keyword retrieval
+  ├── reciprocal rank fusion
+  ├── metadata scoring
+  └── optional Gemini reranker
+  ↓
+Structured assessment + guardrails + human-review decision
+  ↓
+Trace log + UI response
+```
 
-Each source in `data/sources.json` includes metadata such as:
+---
+
+## Main features
+
+### 1. LangGraph Agent Orchestrator
+
+The agent workflow is implemented in:
+
+```text
+src/agent/orchestrator.py
+```
+
+Workflow:
+
+```text
+input_guardrails
+ → classify_ai_system
+ → retrieve_evidence
+ → structured_assessment
+ → output_guardrails
+ → human_review
+```
+
+If `langgraph` is not available, the orchestrator falls back to the same sequential workflow so the app remains usable.
+
+### 2. Tool Calling Layer
+
+Implemented in:
+
+```text
+src/agent/tools.py
+```
+
+Tools:
+
+```text
+search_documents
+classify_ai_system
+generate_checklist
+```
+
+These are typed with Pydantic and can be reused by the API, agent, tests and MCP server.
+
+### 3. Custom MCP Server
+
+Implemented in:
+
+```text
+mcp_server/ai_law_mcp_server.py
+```
+
+Exposes:
+
+```text
+search_ai_law_documents
+classify_ai_system_risk
+list_ai_governance_sources
+```
+
+Run:
+
+```bash
+python -m mcp_server.ai_law_mcp_server
+```
+
+### 4. Human-in-the-loop
+
+The agent returns a human-review decision:
 
 ```json
 {
-  "id": "eu_ai_act_2024",
-  "title": "EU AI Act - Regulation (EU) 2024/1689",
-  "category": "law",
-  "document_type": "regulation",
-  "source_type": "official_law",
-  "jurisdiction": "European Union",
-  "jurisdiction_code": "EU",
-  "region": "Europe",
-  "publisher": "EUR-Lex / Official Journal of the European Union",
-  "year": 2024,
-  "language": "en",
-  "official": true,
-  "legal_status": "binding",
-  "topics": ["ai_act", "prohibited_practices", "high_risk_ai"]
+  "required": true,
+  "reasons": ["Risk level is high; human review recommended."],
+  "recommended_reviewer": "AI governance / legal / compliance reviewer",
+  "status": "pending_review"
 }
 ```
 
-During ingestion, every chunk also receives:
+Review endpoint:
 
 ```text
-chunk_index
-page_start
-page_end
-text
-url
-source metadata
+POST /reviews/decision
 ```
 
-This gives you both:
+### 5. Guardrails
+
+Implemented in:
 
 ```text
-semantic search by meaning
-+ deterministic filtering by metadata
-+ hybrid reranking for better final source selection
+src/guardrails.py
 ```
 
-## How hybrid reranking works
+Checks:
 
-The RAG pipeline now uses two stages:
+- possible prompt injection
+- legal-advice wording
+- missing citations
+- no retrieved sources
+- overconfident compliance claims
+- human review triggers
+
+### 6. Evaluation System
+
+Dataset:
 
 ```text
-User question
+evals/questions.json
+```
+
+Runner:
+
+```bash
+python -m scripts.run_evals
+```
+
+It checks:
+
+- expected source retrieval
+- expected keywords
+- structured output validity
+- risk-level expectations for agent cases
+- latency
+
+Results are saved to:
+
+```text
+data/eval_results/
+```
+
+### 7. Observability / Tracing
+
+Implemented in:
+
+```text
+src/observability/tracing.py
+```
+
+Endpoints:
+
+```text
+GET /traces
+GET /traces/{run_id}
+```
+
+Each run records:
+
+- run type
+- input preview
+- tool calls
+- retrieval strategy
+- guardrails
+- human-review decision
+- latency
+- final status
+
+### 8. Document Upload + Metadata Form
+
+Endpoint:
+
+```text
+POST /documents/upload
+```
+
+UI mode:
+
+```text
+Upload Docs
+```
+
+Supported files:
+
+```text
+PDF
+HTML
+TXT
+Markdown
+```
+
+Metadata fields:
+
+```text
+title
+category
+document_type
+source_type
+jurisdiction
+jurisdiction_code
+region
+publisher
+year
+language
+legal_status
+topics
+official
+```
+
+Uploaded docs are indexed directly into Qdrant and added to:
+
+```text
+data/uploaded_sources.json
+```
+
+### 9. Advanced Retrieval: Real Hybrid Search
+
+Current retrieval pipeline:
+
+```text
+Question
  ↓
 Gemini query embedding
  ↓
-Qdrant vector search retrieves candidate_k chunks, for example 20
+Dense vector search in Qdrant
+ +
+Lexical keyword candidate retrieval over Qdrant payloads
  ↓
-Hybrid reranker scores each candidate
+Reciprocal Rank Fusion
  ↓
-Top_k final chunks are selected, for example 5
+Hybrid reranking
  ↓
-Gemini answers using only those selected chunks
+Final chunks
+ ↓
+Gemini answer
 ```
 
-The hybrid score combines three signals:
+The final source cards show:
 
 ```text
-hybrid_score = vector_weight * vector_score
-             + metadata_weight * metadata_score
-             + reranker_weight * reranker_score
+hybrid_score
+vector_score
+keyword_score
+metadata_score
+reranker_score
+retrieval_sources
 ```
 
-Default weights:
+### 10. Structured Outputs
 
-```env
-RAG_VECTOR_WEIGHT=0.55
-RAG_METADATA_WEIGHT=0.20
-RAG_RERANKER_WEIGHT=0.25
+Implemented in:
+
+```text
+src/agent/structured_outputs.py
 ```
 
-### Score meanings
+Main structured model:
 
-- `vector_score`: normalized semantic similarity from Qdrant.
-- `metadata_score`: deterministic score based on query overlap with title, topics, jurisdiction, category, legal status, source type, etc.
-- `reranker_score`: optional Gemini LLM score from 0.0 to 1.0 for how directly the chunk answers the question.
-- `hybrid_score`: final score used to sort the sources.
+```text
+AiSystemAssessment
+```
 
-This is useful because vector search is fast but can retrieve chunks that are only semantically similar. The reranker improves precision before the answer generation step.
+Contains:
+
+```text
+system_summary
+risk_level
+confidence
+likely_applicable_documents
+obligations
+missing_information
+recommended_next_steps
+caveats
+```
+
+---
 
 ## Setup
 
@@ -126,266 +321,138 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+# Optional, for MCP server support. Recommended with Python 3.10+.
+pip install -r requirements-mcp.txt
 cp .env.example .env
 ```
 
-Edit `.env` and add your Gemini API key:
+Edit `.env`:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 ```
 
-The default Qdrant settings are:
+Recommended Python: **3.10+**. The main app still avoids modern-only syntax and pins LangGraph below v1.0 for Python 3.9 compatibility, but MCP and newer LangGraph versions are better on Python 3.10+.
 
-```env
-QDRANT_URL=http://localhost:6333
-QDRANT_API_KEY=
-QDRANT_COLLECTION_NAME=ai_law_documents
-QDRANT_TIMEOUT_SECONDS=20
-```
+---
 
-For local Docker Qdrant, leave `QDRANT_API_KEY` empty.
-
-Hybrid reranking settings:
-
-```env
-RAG_CANDIDATE_K=20
-RAG_ENABLE_LLM_RERANKER=true
-RAG_RERANKER_MAX_CANDIDATES=12
-RAG_VECTOR_WEIGHT=0.55
-RAG_METADATA_WEIGHT=0.20
-RAG_RERANKER_WEIGHT=0.25
-```
-
-## Start Qdrant locally
-
-You need Docker installed.
+## Start Qdrant
 
 ```bash
 docker compose up -d qdrant
 ```
 
-Qdrant will be available at:
-
-```text
-http://localhost:6333
-```
-
-You can quickly check the connection:
+Check connection:
 
 ```bash
 python -m scripts.check_qdrant
 ```
 
-## Run normal Gemini chat
+---
 
-```bash
-python -m src.chat_cli
-```
-
-## Build the RAG index in Qdrant
-
-If you already indexed the previous metadata version, you do **not necessarily** need to re-index for reranking, because reranking uses the existing payload fields.
-
-If you want a clean rebuild:
+## Index starter documents
 
 ```bash
 python -m scripts.download_sources
 python -m scripts.ingest_rag
 ```
 
-This will:
+Starter corpus:
 
-1. Download PDFs into `data/raw/`
-2. Extract text from PDFs
-3. Split text into chunks
-4. Infer page ranges where possible
-5. Create Gemini embeddings
-6. Store vectors + metadata payloads in Qdrant
-7. Create payload indexes for common filter fields
+- EU AI Act — Regulation (EU) 2024/1689
+- GDPR — Regulation (EU) 2016/679
+- NIST AI Risk Management Framework 1.0
+- NIST AI 600-1 Generative AI Profile
+- OECD Recommendation on Artificial Intelligence, 2024 update
 
-## Query the RAG from terminal
+---
 
-```bash
-python -m scripts.query_rag
-```
-
-Example questions:
-
-```text
-What practices are prohibited under the EU AI Act?
-What does the AI Act say about high-risk AI systems?
-How is personal data relevant to AI systems under GDPR?
-What are the main NIST AI RMF functions?
-What risks does the NIST Generative AI Profile mention?
-```
-
-The CLI prints the final answer, retrieval strategy, and per-source scores.
-
-## Run API server and UI
+## Run API and UI
 
 ```bash
 uvicorn src.api:app --reload
 ```
 
-Open the testing UI:
+Open:
 
 ```text
 http://127.0.0.1:8000
 ```
 
-Open the API docs:
+API docs:
 
 ```text
 http://127.0.0.1:8000/docs
 ```
 
-The UI has two modes:
-
-- **RAG Chat**: asks questions over indexed documents and displays retrieved sources.
-- **Normal Chat**: talks directly with Gemini without retrieval.
-
-The RAG UI includes controls for:
+UI modes:
 
 ```text
-Final sources
-Qdrant candidates
-LLM reranker on/off
-Document
-Category
-Jurisdiction
-Source type
-Topic
-Year from
-Year to
-Vector weight
-Metadata weight
-Reranker weight
+Agent Workbench
+RAG Chat
+Normal Chat
+Upload Docs
+Traces
 ```
 
-Each returned source displays:
+---
+
+## Example agent request
+
+```json
+POST /agent/analyze
+{
+  "system_description": "An AI system screens candidates for software engineering jobs by scoring CVs and ranking applicants.",
+  "question": "Assess whether this may be high-risk and list governance next steps.",
+  "top_k": 5,
+  "candidate_k": 25,
+  "retrieval_mode": "hybrid"
+}
+```
+
+Response includes:
 
 ```text
-Hybrid score
-Vector score
-Metadata score
-Reranker score
-Matched metadata terms
-Preview
+answer
+assessment
+sources
+tool_calls
+guardrails
+human_review
+trace_id
+retrieval_strategy
 ```
 
-## API endpoints
+---
 
-### Health
-
-GET `/health`
-
-### RAG stats
-
-GET `/rag/stats`
-
-Example response:
+## Example RAG request
 
 ```json
+POST /rag/chat
 {
-  "vector_store": "qdrant",
-  "collection": "ai_law_documents",
-  "chunks": 120
-}
-```
-
-### RAG metadata catalog
-
-GET `/rag/metadata`
-
-Returns source catalog and available filter values for the UI.
-
-### Chat endpoint
-
-POST `/chat`
-
-```json
-{
-  "messages": [
-    {"role": "system", "content": "You are helpful."},
-    {"role": "user", "content": "Explain AI agents."}
-  ]
-}
-```
-
-### RAG endpoint with hybrid reranking
-
-POST `/rag/chat`
-
-```json
-{
-  "question": "What practices are prohibited under the EU AI Act?",
+  "question": "What does the EU AI Act say about high-risk AI systems?",
   "top_k": 5,
-  "candidate_k": 20,
-  "use_reranker": true,
-  "vector_weight": 0.55,
-  "metadata_weight": 0.2,
-  "reranker_weight": 0.25
-}
-```
-
-### RAG endpoint with metadata filters and hybrid reranking
-
-POST `/rag/chat`
-
-```json
-{
-  "question": "What does the document say about high-risk AI systems?",
-  "top_k": 5,
-  "candidate_k": 20,
+  "candidate_k": 30,
+  "retrieval_mode": "hybrid",
   "use_reranker": true,
   "vector_weight": 0.55,
   "metadata_weight": 0.2,
   "reranker_weight": 0.25,
   "filters": {
-    "source_id": "eu_ai_act_2024",
-    "category": "law",
-    "jurisdiction_code": "EU",
-    "topic": "high_risk_ai",
-    "year_from": 2024,
-    "year_to": 2024
+    "source_id": "eu_ai_act_2024"
   }
 }
 ```
 
-Example response shape:
+---
 
-```json
-{
-  "answer": "...",
-  "sources": [
-    {
-      "label": "S1",
-      "title": "EU AI Act - Regulation (EU) 2024/1689",
-      "hybrid_score": 0.8761,
-      "vector_score": 0.7523,
-      "metadata_score": 0.3500,
-      "reranker_score": 0.9200,
-      "metadata_matched_terms": ["act", "high", "risk"]
-    }
-  ],
-  "applied_filters": {},
-  "retrieval_strategy": {
-    "type": "hybrid_reranking",
-    "first_stage": "qdrant_vector_search",
-    "second_stage": "weighted_hybrid_reranking",
-    "use_llm_reranker": true,
-    "candidate_count": 20,
-    "llm_reranked_count": 12,
-    "weights": {
-      "vector": 0.55,
-      "metadata": 0.2,
-      "reranker": 0.25
-    },
-    "llm_reranker_status": "ok"
-  }
-}
+## Run evaluations
+
+```bash
+python -m scripts.run_evals
 ```
+
+---
 
 ## Project structure
 
@@ -397,16 +464,34 @@ gemini-agent-mvp/
   .env.example
   data/
     sources.json
+    uploaded_sources.json
+    traces/
+    eval_results/
+  evals/
+    questions.json
+  mcp_server/
+    ai_law_mcp_server.py
   scripts/
     check_qdrant.py
     download_sources.py
     ingest_rag.py
     query_rag.py
+    run_evals.py
   src/
     api.py
     chat_cli.py
     config.py
+    guardrails.py
     schemas.py
+    agent/
+      orchestrator.py
+      prompts.py
+      structured_outputs.py
+      tools.py
+    documents/
+      upload_ingestion.py
+    observability/
+      tracing.py
     providers/
       gemini_provider.py
     rag/
@@ -422,16 +507,38 @@ gemini-agent-mvp/
       styles.css
 ```
 
-## Important note
+---
 
-This is a technical RAG prototype for AI governance and legal documents. It is **not legal advice**.
+## Portfolio positioning
 
-For the next step, you can add:
+Suggested project name:
 
 ```text
-upload PDFs from UI
-manual metadata form before indexing
-page-level citations
-RAG evaluation dataset
-Qdrant hybrid dense + sparse search
+AI Governance Agent Workbench
+```
+
+Suggested subtitle:
+
+```text
+An agentic RAG platform for AI law, governance, risk assessment and compliance automation.
+```
+
+What it demonstrates:
+
+```text
+LLMs
+RAG
+Qdrant
+hybrid search
+reranking
+LangGraph orchestration
+tool calling
+MCP
+structured outputs
+guardrails
+human-in-the-loop
+observability
+evaluations
+document ingestion
+FastAPI + UI engineering
 ```

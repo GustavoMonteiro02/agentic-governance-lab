@@ -3,17 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Gemini Agent MVP</title>
+    <title>AI Governance Agent Workbench</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
     <main class="app-shell">
       <section class="hero">
         <div>
-          <p class="eyebrow">Gemini Agent MVP</p>
-          <h1>Chat + Hybrid RAG Test UI</h1>
+          <p class="eyebrow">Agentic AI Portfolio Project</p>
+          <h1>AI Governance Agent Workbench</h1>
           <p class="subtitle">
-            Test direct Gemini chat and hybrid-reranked RAG over AI regulation/governance documents.
+            LangGraph-style agent orchestration, tool calling, Qdrant hybrid retrieval, guardrails,
+            human review, tracing, uploads, and structured AI-system assessments.
           </p>
         </div>
         <div class="status-card">
@@ -26,112 +27,78 @@
       </section>
 
       <section class="controls-card">
-        <div class="mode-switch" role="tablist" aria-label="Chat mode">
-          <button class="mode-button active" id="ragModeButton" data-mode="rag" type="button">RAG Chat</button>
-          <button class="mode-button" id="chatModeButton" data-mode="chat" type="button">Normal Chat</button>
+        <div class="mode-switch" role="tablist" aria-label="Mode">
+          <button class="mode-button active" data-mode="agent" type="button">Agent Workbench</button>
+          <button class="mode-button" data-mode="rag" type="button">RAG Chat</button>
+          <button class="mode-button" data-mode="chat" type="button">Normal Chat</button>
+          <button class="mode-button" data-mode="upload" type="button">Upload Docs</button>
+          <button class="mode-button" data-mode="traces" type="button">Traces</button>
         </div>
 
-        <div class="field-grid" id="ragControls">
-          <label class="field" id="topKField">
-            <span>Final sources</span>
-            <select id="topK">
-              <option value="3">3</option>
-              <option value="5" selected>5</option>
-              <option value="8">8</option>
-              <option value="10">10</option>
-            </select>
+        <div class="field-grid" id="agentControls">
+          <label class="field wide">
+            <span>AI system description</span>
+            <textarea id="systemDescription" rows="4" placeholder="Example: An AI system that screens job candidates using CV analysis and interview scoring..."></textarea>
           </label>
+          <label class="field wide">
+            <span>Optional analysis question</span>
+            <input id="agentQuestion" placeholder="Example: Is this likely high-risk under the AI Act and what governance steps are needed?" />
+          </label>
+        </div>
 
+        <div class="field-grid hidden" id="ragControls">
+          <label class="field">
+            <span>Final sources</span>
+            <select id="topK"><option value="3">3</option><option value="5" selected>5</option><option value="8">8</option><option value="10">10</option></select>
+          </label>
           <label class="field">
             <span>Qdrant candidates</span>
-            <select id="candidateK">
-              <option value="10">10</option>
-              <option value="20" selected>20</option>
-              <option value="30">30</option>
-              <option value="50">50</option>
-            </select>
+            <select id="candidateK"><option value="10">10</option><option value="20">20</option><option value="30" selected>30</option><option value="50">50</option><option value="80">80</option></select>
           </label>
-
-          <label class="field checkbox-field">
-            <span>LLM reranker</span>
-            <label class="checkbox-row">
-              <input id="useReranker" type="checkbox" checked />
-              <span>Enabled</span>
-            </label>
-          </label>
-
           <label class="field">
-            <span>Document</span>
-            <select id="sourceFilter"></select>
+            <span>Retrieval mode</span>
+            <select id="retrievalMode"><option value="hybrid" selected>Hybrid dense + lexical</option><option value="vector">Dense vector only</option></select>
           </label>
-
-          <label class="field">
-            <span>Category</span>
-            <select id="categoryFilter"></select>
-          </label>
-
-          <label class="field">
-            <span>Jurisdiction</span>
-            <select id="jurisdictionFilter"></select>
-          </label>
-
-          <label class="field">
-            <span>Source type</span>
-            <select id="sourceTypeFilter"></select>
-          </label>
-
-          <label class="field">
-            <span>Topic</span>
-            <select id="topicFilter"></select>
-          </label>
-
-          <label class="field">
-            <span>Year from</span>
-            <input id="yearFromFilter" type="number" min="1900" max="2100" placeholder="Any" />
-          </label>
-
-          <label class="field">
-            <span>Year to</span>
-            <input id="yearToFilter" type="number" min="1900" max="2100" placeholder="Any" />
-          </label>
-
-          <label class="field">
-            <span>Vector weight</span>
-            <input id="vectorWeight" type="number" min="0" max="1" step="0.05" value="0.55" />
-          </label>
-
-          <label class="field">
-            <span>Metadata weight</span>
-            <input id="metadataWeight" type="number" min="0" max="1" step="0.05" value="0.20" />
-          </label>
-
-          <label class="field">
-            <span>Reranker weight</span>
-            <input id="rerankerWeight" type="number" min="0" max="1" step="0.05" value="0.25" />
-          </label>
+          <label class="field checkbox-field"><span>LLM reranker</span><label class="checkbox-row"><input id="useReranker" type="checkbox" checked /><span>Enabled</span></label></label>
+          <label class="field"><span>Document</span><select id="sourceFilter"></select></label>
+          <label class="field"><span>Category</span><select id="categoryFilter"></select></label>
+          <label class="field"><span>Jurisdiction</span><select id="jurisdictionFilter"></select></label>
+          <label class="field"><span>Source type</span><select id="sourceTypeFilter"></select></label>
+          <label class="field"><span>Topic</span><select id="topicFilter"></select></label>
+          <label class="field"><span>Year from</span><input id="yearFromFilter" type="number" min="1900" max="2100" placeholder="Any" /></label>
+          <label class="field"><span>Year to</span><input id="yearToFilter" type="number" min="1900" max="2100" placeholder="Any" /></label>
+          <label class="field"><span>Vector weight</span><input id="vectorWeight" type="number" min="0" max="1" step="0.05" value="0.55" /></label>
+          <label class="field"><span>Metadata weight</span><input id="metadataWeight" type="number" min="0" max="1" step="0.05" value="0.20" /></label>
+          <label class="field"><span>Reranker weight</span><input id="rerankerWeight" type="number" min="0" max="1" step="0.05" value="0.25" /></label>
         </div>
 
         <div class="field-grid hidden" id="chatControls">
-          <label class="field wide" id="systemPromptField">
-            <span>System prompt for normal chat</span>
-            <input
-              id="systemPrompt"
-              value="You are a helpful AI assistant. Answer clearly and practically."
-            />
-          </label>
+          <label class="field wide"><span>System prompt for normal chat</span><input id="systemPrompt" value="You are a helpful AI assistant. Answer clearly and practically." /></label>
         </div>
+
+        <form class="field-grid hidden" id="uploadControls">
+          <label class="field"><span>PDF/HTML/TXT/MD</span><input id="uploadFile" type="file" accept=".pdf,.html,.htm,.txt,.md" /></label>
+          <label class="field"><span>Title</span><input id="uploadTitle" placeholder="Internal AI Policy" /></label>
+          <label class="field"><span>Category</span><input id="uploadCategory" value="policy" /></label>
+          <label class="field"><span>Document type</span><input id="uploadDocumentType" value="internal_policy" /></label>
+          <label class="field"><span>Source type</span><input id="uploadSourceType" value="user_upload" /></label>
+          <label class="field"><span>Jurisdiction</span><input id="uploadJurisdiction" value="Custom" /></label>
+          <label class="field"><span>Jurisdiction code</span><input id="uploadJurisdictionCode" value="CUSTOM" /></label>
+          <label class="field"><span>Region</span><input id="uploadRegion" value="custom" /></label>
+          <label class="field"><span>Publisher</span><input id="uploadPublisher" value="User uploaded" /></label>
+          <label class="field"><span>Year</span><input id="uploadYear" type="number" value="2026" /></label>
+          <label class="field"><span>Language</span><input id="uploadLanguage" value="en" /></label>
+          <label class="field"><span>Legal status</span><input id="uploadLegalStatus" value="reference" /></label>
+          <label class="field wide"><span>Topics comma-separated</span><input id="uploadTopics" value="ai_governance,custom" /></label>
+          <label class="field checkbox-field"><span>Official source?</span><label class="checkbox-row"><input id="uploadOfficial" type="checkbox" /><span>Official</span></label></label>
+          <div class="field"><span>&nbsp;</span><button class="primary" id="uploadButton" type="submit">Upload & index</button></div>
+        </form>
       </section>
 
       <section class="chat-card">
         <div class="messages" id="messages" aria-live="polite"></div>
-
         <form class="composer" id="composer">
-          <textarea
-            id="questionInput"
-            rows="3"
-            placeholder="Ask something like: What practices are prohibited under the EU AI Act?"
-            required
-          ></textarea>
+          <textarea id="questionInput" rows="3" placeholder="Describe an AI system or ask a governance question..." required></textarea>
           <div class="composer-actions">
             <button class="secondary" id="clearButton" type="button">Clear</button>
             <button class="primary" id="sendButton" type="submit">Send</button>
@@ -142,10 +109,7 @@
 
     <template id="messageTemplate">
       <article class="message">
-        <div class="message-header">
-          <strong class="message-role"></strong>
-          <small class="message-meta"></small>
-        </div>
+        <div class="message-header"><strong class="message-role"></strong><small class="message-meta"></small></div>
         <div class="message-content"></div>
         <div class="applied-filters"></div>
         <div class="sources"></div>

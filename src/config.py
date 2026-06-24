@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     rag_vector_weight: float = 0.55
     rag_metadata_weight: float = 0.20
     rag_reranker_weight: float = 0.25
+    rag_keyword_max_scan: int = 2000
+    rag_rrf_k: int = 60
+
+    # Upload / document ingestion settings
+    upload_dir: str = "data/uploads"
+    uploaded_sources_catalog: str = "data/uploaded_sources.json"
 
     model_config = SettingsConfigDict(
         env_file=".env",

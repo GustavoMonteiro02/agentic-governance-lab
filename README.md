@@ -542,3 +542,58 @@ evaluations
 document ingestion
 FastAPI + UI engineering
 ```
+
+---
+
+## Evaluation Dashboard in the UI
+
+The evaluation system is now available from the web UI.
+
+Open:
+
+```text
+http://127.0.0.1:8000
+```
+
+Then choose:
+
+```text
+Evaluations
+```
+
+From there you can:
+
+```text
+Run evaluations
+View pass/fail metrics
+Inspect each test case
+See expected source checks
+See latency per case
+Export the latest/selected run as JSON, CSV or Markdown
+```
+
+Evaluation API endpoints:
+
+```text
+GET  /evals/cases
+POST /evals/run
+GET  /evals/results
+GET  /evals/results/{run_id}
+GET  /evals/results/{run_id}/export?format=json
+GET  /evals/results/{run_id}/export?format=csv
+GET  /evals/results/{run_id}/export?format=md
+```
+
+The CLI runner still works:
+
+```bash
+python -m scripts.run_evals
+```
+
+Results are saved in:
+
+```text
+data/eval_results/
+```
+
+This makes the project stronger for portfolio review because quality is no longer hidden in the terminal: the UI shows retrieval correctness, expected source hits, structured-output checks, risk-level checks, latency and downloadable reports.

@@ -33,6 +33,7 @@
           <button class="mode-button" data-mode="chat" type="button">Normal Chat</button>
           <button class="mode-button" data-mode="upload" type="button">Upload Docs</button>
           <button class="mode-button" data-mode="traces" type="button">Traces</button>
+          <button class="mode-button" data-mode="evals" type="button">Evaluations</button>
         </div>
 
         <div class="field-grid" id="agentControls">
@@ -93,6 +94,34 @@
           <label class="field checkbox-field"><span>Official source?</span><label class="checkbox-row"><input id="uploadOfficial" type="checkbox" /><span>Official</span></label></label>
           <div class="field"><span>&nbsp;</span><button class="primary" id="uploadButton" type="submit">Upload & index</button></div>
         </form>
+
+        <div class="field-grid hidden" id="evalControls">
+          <div class="field wide">
+            <span>Evaluation dashboard</span>
+            <p class="helper-text">Run the evaluation dataset from the UI, inspect pass/fail results, and export the last run as JSON, CSV, or Markdown.</p>
+          </div>
+          <div class="field">
+            <span>Run all cases</span>
+            <button class="primary" id="runEvalsButton" type="button">Run evaluations</button>
+          </div>
+          <div class="field">
+            <span>Refresh history</span>
+            <button class="secondary" id="refreshEvalsButton" type="button">Refresh results</button>
+          </div>
+          <div class="field">
+            <span>Export JSON</span>
+            <button class="secondary" id="exportEvalJsonButton" type="button" disabled>Download JSON</button>
+          </div>
+          <div class="field">
+            <span>Export CSV</span>
+            <button class="secondary" id="exportEvalCsvButton" type="button" disabled>Download CSV</button>
+          </div>
+          <div class="field">
+            <span>Export Markdown</span>
+            <button class="secondary" id="exportEvalMdButton" type="button" disabled>Download MD</button>
+          </div>
+        </div>
+
       </section>
 
       <section class="chat-card">
@@ -104,6 +133,34 @@
             <button class="primary" id="sendButton" type="submit">Send</button>
           </div>
         </form>
+
+        <div class="field-grid hidden" id="evalControls">
+          <div class="field wide">
+            <span>Evaluation dashboard</span>
+            <p class="helper-text">Run the evaluation dataset from the UI, inspect pass/fail results, and export the last run as JSON, CSV, or Markdown.</p>
+          </div>
+          <div class="field">
+            <span>Run all cases</span>
+            <button class="primary" id="runEvalsButton" type="button">Run evaluations</button>
+          </div>
+          <div class="field">
+            <span>Refresh history</span>
+            <button class="secondary" id="refreshEvalsButton" type="button">Refresh results</button>
+          </div>
+          <div class="field">
+            <span>Export JSON</span>
+            <button class="secondary" id="exportEvalJsonButton" type="button" disabled>Download JSON</button>
+          </div>
+          <div class="field">
+            <span>Export CSV</span>
+            <button class="secondary" id="exportEvalCsvButton" type="button" disabled>Download CSV</button>
+          </div>
+          <div class="field">
+            <span>Export Markdown</span>
+            <button class="secondary" id="exportEvalMdButton" type="button" disabled>Download MD</button>
+          </div>
+        </div>
+
       </section>
     </main>
 

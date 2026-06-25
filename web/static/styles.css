@@ -439,3 +439,145 @@ h1 {
     grid-template-columns: repeat(2, minmax(100px, 1fr));
   }
 }
+
+.helper-text {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.eval-summary-panel,
+.eval-run-card {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(23, 33, 58, 0.62);
+}
+
+.eval-summary-panel {
+  padding: 18px;
+  margin-bottom: 16px;
+}
+
+.eval-summary-panel h2 {
+  margin: 0 0 16px;
+  font-size: 1.15rem;
+  word-break: break-word;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid rgba(138, 180, 255, 0.18);
+  border-radius: 14px;
+  background: rgba(11, 16, 32, 0.45);
+}
+
+.metric strong {
+  color: var(--accent-strong);
+  font-size: 1.1rem;
+}
+
+.metric small {
+  color: var(--muted);
+}
+
+.metric.ok strong {
+  color: var(--success);
+}
+
+.metric.warning strong {
+  color: #f7c948;
+}
+
+.eval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.eval-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(11, 16, 32, 0.45);
+}
+
+.eval-table {
+  width: 100%;
+  min-width: 900px;
+  border-collapse: collapse;
+}
+
+.eval-table th,
+.eval-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.eval-table th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.eval-table details {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.eval-table details p {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.result-pill,
+.check-pill,
+.source-tags span {
+  display: inline-flex;
+  align-items: center;
+  margin: 2px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  border: 1px solid rgba(138, 180, 255, 0.22);
+  background: rgba(138, 180, 255, 0.12);
+  color: var(--accent-strong);
+}
+
+.result-pill.pass,
+.check-pill.ok {
+  color: var(--success);
+  border-color: rgba(155, 231, 192, 0.35);
+  background: rgba(155, 231, 192, 0.1);
+}
+
+.result-pill.fail,
+.check-pill.fail {
+  color: var(--danger);
+  border-color: rgba(255, 180, 171, 0.35);
+  background: rgba(255, 180, 171, 0.1);
+}
+
+.eval-error {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .metric-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

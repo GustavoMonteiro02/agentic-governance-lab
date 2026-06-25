@@ -3,13 +3,20 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from src.agent.orchestrator import GovernanceAgentOrchestrator
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
 from src.guardrails import GuardrailEngine
+from src.evaluation.runner import (
+    export_evaluation_run,
+    get_evaluation_run,
+    list_evaluation_runs,
+    load_cases,
+    run_evaluation,
+)
 from src.observability.tracing import TraceLogger
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.loaders import load_sources
@@ -25,6 +32,7 @@ from src.schemas import (
     RagMetadataResponse,
     ReviewDecisionRequest,
     ReviewDecisionResponse,
+    EvaluationRunRequest,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -214,6 +222,59 @@ def get_trace(run_id: str) -> Dict[str, Any]:
     if trace is None:
         raise HTTPException(status_code=404, detail="Trace not found")
     return trace
+
+
+@app.get("/evals/cases")
+def eval_cases() -> List[Dict[str, Any]]:
+    try:
+        return load_cases()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/evals/run")
+def eval_run(request: EvaluationRunRequest) -> Dict[str, Any]:
+    run_id = trace_logger.start_run("evaluation", {"case_ids": request.case_ids})
+    try:
+        result = run_evaluation(case_ids=request.case_ids or None, save=request.save)
+        trace_logger.end_run(
+            run_id,
+            status="success",
+            output={"eval_run_id": result.get("run_id"), "summary": result.get("summary", {})},
+        )
+        return result
+    except Exception as exc:
+        trace_logger.end_run(run_id, status="error", error=str(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/evals/results")
+def eval_results(limit: int = 30) -> List[Dict[str, Any]]:
+    return list_evaluation_runs(limit=limit)
+
+
+@app.get("/evals/results/{run_id}")
+def eval_result(run_id: str) -> Dict[str, Any]:
+    result = get_evaluation_run(run_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Evaluation run not found")
+    return result
+
+
+@app.get("/evals/results/{run_id}/export")
+def eval_export(run_id: str, format: str = "json") -> Response:
+    try:
+        content, media_type, filename = export_evaluation_run(run_id, format)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Evaluation run not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/reviews/decision", response_model=ReviewDecisionResponse)

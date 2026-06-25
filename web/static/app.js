@@ -2,6 +2,7 @@ const state = {
   mode: "agent",
   chatHistory: [],
   isLoading: false,
+  latestEvalRunId: null,
 };
 
 const messagesEl = document.getElementById("messages");
@@ -18,6 +19,12 @@ const agentControlsEl = document.getElementById("agentControls");
 const ragControlsEl = document.getElementById("ragControls");
 const chatControlsEl = document.getElementById("chatControls");
 const uploadControlsEl = document.getElementById("uploadControls");
+const evalControlsEl = document.getElementById("evalControls");
+const runEvalsButton = document.getElementById("runEvalsButton");
+const refreshEvalsButton = document.getElementById("refreshEvalsButton");
+const exportEvalJsonButton = document.getElementById("exportEvalJsonButton");
+const exportEvalCsvButton = document.getElementById("exportEvalCsvButton");
+const exportEvalMdButton = document.getElementById("exportEvalMdButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -47,7 +54,8 @@ function setMode(mode) {
   ragControlsEl.classList.toggle("hidden", mode !== "rag" && mode !== "agent");
   chatControlsEl.classList.toggle("hidden", mode !== "chat");
   uploadControlsEl.classList.toggle("hidden", mode !== "upload");
-  composerEl.classList.toggle("hidden", mode === "upload" || mode === "traces");
+  evalControlsEl.classList.toggle("hidden", mode !== "evals");
+  composerEl.classList.toggle("hidden", mode === "upload" || mode === "traces" || mode === "evals");
 
   if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
   if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
@@ -55,6 +63,7 @@ function setMode(mode) {
 
   messagesEl.innerHTML = "";
   if (mode === "traces") loadTraces();
+  else if (mode === "evals") loadEvaluationDashboard();
   else renderEmptyState();
 }
 
@@ -83,6 +92,11 @@ function renderEmptyState() {
       text: "Upload a PDF/HTML/TXT/MD document, add metadata, and index it directly into Qdrant.",
       examples: ["After upload, return to RAG or Agent mode and filter by source_type=user_upload."],
     },
+    evals: {
+      title: "Evaluation dashboard",
+      text: "Run the project evaluation suite from the UI, inspect pass/fail checks, latency, expected sources and answer previews, then export the run.",
+      examples: ["Click Run evaluations.", "Export the latest run as Markdown to include in your portfolio README."],
+    },
   };
   const item = contentByMode[state.mode] || contentByMode.agent;
   messagesEl.innerHTML = `
@@ -98,6 +112,7 @@ function clearMessages() {
   messagesEl.innerHTML = "";
   if (state.mode === "chat") state.chatHistory = [];
   if (state.mode === "traces") loadTraces();
+  else if (state.mode === "evals") loadEvaluationDashboard();
   else renderEmptyState();
 }
 
@@ -272,6 +287,137 @@ async function sendNormalChat(question) {
   appendMessage({ role: "assistant", content: data.answer, meta: `${data.provider} · ${data.model}` });
 }
 
+
+function updateEvalExportButtons(runId) {
+  state.latestEvalRunId = runId || null;
+  [exportEvalJsonButton, exportEvalCsvButton, exportEvalMdButton].forEach((button) => {
+    if (button) button.disabled = !state.latestEvalRunId;
+  });
+}
+
+function formatPercent(value) {
+  return `${(Number(value || 0) * 100).toFixed(1)}%`;
+}
+
+function renderEvalRun(run) {
+  const summary = run.summary || {};
+  const resultClass = Number(summary.failed || 0) === 0 ? "ok" : "warning";
+  return `
+    <article class="message assistant eval-run-card" data-run-id="${escapeHtml(run.run_id)}">
+      <div class="message-header">
+        <strong>${escapeHtml(run.run_id)}</strong>
+        <small>${escapeHtml(String(run.duration_ms || "n/a"))}ms</small>
+      </div>
+      <div class="metric-grid">
+        <span class="metric ${resultClass}"><strong>${escapeHtml(String(summary.passed || 0))}/${escapeHtml(String(summary.total || 0))}</strong><small>passed</small></span>
+        <span class="metric"><strong>${escapeHtml(formatPercent(summary.pass_rate))}</strong><small>pass rate</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.failed || 0))}</strong><small>failed</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.avg_latency_ms || 0))}ms</strong><small>avg latency</small></span>
+      </div>
+      <div class="eval-actions">
+        <button class="secondary view-eval-button" type="button" data-run-id="${escapeHtml(run.run_id)}">View details</button>
+        <button class="secondary export-eval-button" type="button" data-run-id="${escapeHtml(run.run_id)}" data-format="json">JSON</button>
+        <button class="secondary export-eval-button" type="button" data-run-id="${escapeHtml(run.run_id)}" data-format="csv">CSV</button>
+        <button class="secondary export-eval-button" type="button" data-run-id="${escapeHtml(run.run_id)}" data-format="md">MD</button>
+      </div>
+    </article>`;
+}
+
+function renderEvalDetail(run) {
+  const summary = run.summary || {};
+  updateEvalExportButtons(run.run_id);
+  messagesEl.innerHTML = `
+    <div class="eval-summary-panel">
+      <div>
+        <p class="eyebrow">Evaluation run</p>
+        <h2>${escapeHtml(run.run_id)}</h2>
+      </div>
+      <div class="metric-grid">
+        <span class="metric ${Number(summary.failed || 0) === 0 ? "ok" : "warning"}"><strong>${escapeHtml(String(summary.passed || 0))}/${escapeHtml(String(summary.total || 0))}</strong><small>passed</small></span>
+        <span class="metric"><strong>${escapeHtml(formatPercent(summary.pass_rate))}</strong><small>pass rate</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.avg_latency_ms || 0))}ms</strong><small>avg latency</small></span>
+        <span class="metric"><strong>${escapeHtml(String(run.duration_ms || 0))}ms</strong><small>total duration</small></span>
+      </div>
+    </div>
+    <div class="eval-table-wrap">
+      <table class="eval-table">
+        <thead><tr><th>Case</th><th>Type</th><th>Result</th><th>Latency</th><th>Checks</th><th>Sources</th></tr></thead>
+        <tbody>${(run.results || []).map(renderEvalCaseRow).join("")}</tbody>
+      </table>
+    </div>`;
+}
+
+function renderEvalCaseRow(item) {
+  const checks = Object.entries(item.checks || {}).map(([key, value]) => `<span class="check-pill ${value ? "ok" : "fail"}">${escapeHtml(key)}: ${escapeHtml(String(value))}</span>`).join(" ");
+  const sources = (item.source_ids || []).filter(Boolean).map((source) => `<span>${escapeHtml(source)}</span>`).join(" ");
+  const error = item.error ? `<div class="eval-error">${escapeHtml(item.error)}</div>` : "";
+  const preview = item.answer_preview ? `<details><summary>Answer preview</summary><p>${escapeHtml(item.answer_preview)}</p></details>` : "";
+  return `
+    <tr>
+      <td><strong>${escapeHtml(item.id)}</strong>${error}${preview}</td>
+      <td>${escapeHtml(item.type)}</td>
+      <td><span class="result-pill ${item.passed ? "pass" : "fail"}">${item.passed ? "PASS" : "FAIL"}</span></td>
+      <td>${escapeHtml(String(item.latency_ms || 0))}ms</td>
+      <td>${checks || "n/a"}</td>
+      <td><div class="source-tags">${sources || "n/a"}</div></td>
+    </tr>`;
+}
+
+async function loadEvaluationDashboard() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading evaluation runs...</strong></div>`;
+  try {
+    const response = await fetch("/evals/results?limit=20");
+    const runs = await response.json();
+    if (!response.ok) throw new Error(runs.detail || `HTTP ${response.status}`);
+    if (runs.length) updateEvalExportButtons(runs[0].run_id);
+    messagesEl.innerHTML = runs.length ? `
+      <div class="empty-state"><strong>Evaluation history</strong><p>Run the suite again or open a previous run. Exports use the selected/latest run.</p></div>
+      ${runs.map(renderEvalRun).join("")}` : `<div class="empty-state"><strong>No evaluation runs yet.</strong><p>Click Run evaluations to execute evals/questions.json.</p></div>`;
+    bindEvalListButtons();
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading evaluations</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+function bindEvalListButtons() {
+  document.querySelectorAll(".view-eval-button").forEach((button) => button.addEventListener("click", () => loadEvaluationRun(button.dataset.runId)));
+  document.querySelectorAll(".export-eval-button").forEach((button) => button.addEventListener("click", () => downloadEvaluation(button.dataset.runId, button.dataset.format)));
+}
+
+async function loadEvaluationRun(runId) {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading evaluation run...</strong></div>`;
+  try {
+    const response = await fetch(`/evals/results/${encodeURIComponent(runId)}`);
+    const run = await response.json();
+    if (!response.ok) throw new Error(run.detail || `HTTP ${response.status}`);
+    renderEvalDetail(run);
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading evaluation run</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+async function runEvaluations() {
+  runEvalsButton.disabled = true;
+  runEvalsButton.textContent = "Running...";
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Running evaluations...</strong><p>This calls Gemini and Qdrant, so it may take a little while.</p></div>`;
+  try {
+    const response = await fetch("/evals/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ case_ids: [], save: true }) });
+    const run = await response.json();
+    if (!response.ok) throw new Error(run.detail || `HTTP ${response.status}`);
+    renderEvalDetail(run);
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Evaluation error</strong><p>${escapeHtml(error.message)}</p></div>`;
+  } finally {
+    runEvalsButton.disabled = false;
+    runEvalsButton.textContent = "Run evaluations";
+  }
+}
+
+function downloadEvaluation(runId, format) {
+  if (!runId) return;
+  window.location.href = `/evals/results/${encodeURIComponent(runId)}/export?format=${encodeURIComponent(format)}`;
+}
+
 async function loadTraces() {
   messagesEl.innerHTML = `<div class="empty-state"><strong>Loading traces...</strong></div>`;
   try {
@@ -335,6 +481,12 @@ uploadControlsEl.addEventListener("submit", async (event) => {
     await loadMetadataOptions(); await checkHealth();
   } catch (error) { appendMessage({ role: "assistant", content: error.message, meta: "Upload error", isError: true }); }
 });
+
+if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
+if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);
+if (exportEvalJsonButton) exportEvalJsonButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "json"));
+if (exportEvalCsvButton) exportEvalCsvButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "csv"));
+if (exportEvalMdButton) exportEvalMdButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "md"));
 
 setMode("agent");
 checkHealth();

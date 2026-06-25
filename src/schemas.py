@@ -140,3 +140,24 @@ class TraceSummary(BaseModel):
     duration_ms: Optional[int] = None
     event_count: int
     question: str = ""
+
+
+class EvaluationRunRequest(BaseModel):
+    case_ids: List[str] = Field(default_factory=list)
+    save: bool = True
+
+
+class EvaluationCase(BaseModel):
+    id: str
+    type: str
+    question: Optional[str] = None
+    system_description: Optional[str] = None
+    expected_source_ids: List[str] = Field(default_factory=list)
+
+
+class EvaluationRunSummary(BaseModel):
+    run_id: str
+    started_at: Optional[float] = None
+    completed_at: Optional[float] = None
+    duration_ms: Optional[int] = None
+    summary: Dict[str, Any] = Field(default_factory=dict)

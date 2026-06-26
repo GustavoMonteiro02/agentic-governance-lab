@@ -14,9 +14,9 @@
     "official": true,
     "legal_status": "binding",
     "topics": ["ai_act", "prohibited_practices", "high_risk_ai", "transparency", "governance"],
-    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ%3AL_202401689",
-    "type": "pdf",
-    "filename": "eu_ai_act_2024.pdf"
+    "url": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng",
+    "type": "html",
+    "filename": "eu_ai_act_2024.html"
   },
   {
     "id": "gdpr_2016_679",
@@ -33,9 +33,9 @@
     "official": true,
     "legal_status": "binding",
     "topics": ["gdpr", "personal_data", "privacy", "data_protection", "automated_decision_making"],
-    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A32016R0679",
-    "type": "pdf",
-    "filename": "gdpr_2016_679.pdf"
+    "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng",
+    "type": "html",
+    "filename": "gdpr_2016_679.html"
   },
   {
     "id": "nist_ai_rmf_1_0",
@@ -90,8 +90,8 @@
     "official": true,
     "legal_status": "non_binding_recommendation",
     "topics": ["ai_principles", "responsible_ai", "human_rights", "transparency", "accountability"],
-    "url": "https://one.oecd.org/document/C/MIN%282024%2916/FINAL/en/pdf",
-    "type": "pdf",
-    "filename": "oecd_ai_principles_2024.pdf"
+    "url": "https://legalinstruments.oecd.org/en/instruments/oecd-legal-0449",
+    "type": "html",
+    "filename": "oecd_ai_principles_2024.html"
   }
 ]

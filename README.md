@@ -597,3 +597,18 @@ data/eval_results/
 ```
 
 This makes the project stronger for portfolio review because quality is no longer hidden in the terminal: the UI shows retrieval correctness, expected source hits, structured-output checks, risk-level checks, latency and downloadable reports.
+
+
+## Troubleshooting ingestion/downloads
+
+If a previous download failed and left empty files, clean the local raw folder before re-ingesting:
+
+```bash
+rm -rf data/raw
+python -m scripts.download_sources
+python -m scripts.ingest_rag
+```
+
+The downloader validates file content before saving. If one official source blocks automated downloads, the script now skips that source instead of stopping the whole ingestion.
+
+This project pins the local Qdrant Docker image to `qdrant/qdrant:v1.16.1` to match `qdrant-client==1.16.1` and avoid client/server compatibility warnings.

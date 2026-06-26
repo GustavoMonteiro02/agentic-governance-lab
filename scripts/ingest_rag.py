@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.chunking import split_text
-from src.rag.loaders import download_source, extract_text, load_sources
+from src.rag.loaders import SourceDownloadError, download_source, extract_text, load_sources
 from src.rag.vector_store import QdrantVectorStore
 
 
@@ -57,10 +57,22 @@ def main() -> None:
             f"year={source.get('year')}"
         )
 
-        path = download_source(source)
-        text = extract_text(source, path)
+        try:
+            path = download_source(source)
+            text = extract_text(source, path)
+        except SourceDownloadError as exc:
+            print(f"  !! skipped source because download/extraction failed: {exc}")
+            continue
+        except Exception as exc:
+            print(f"  !! skipped source because extraction failed: {exc}")
+            continue
+
         chunks = split_text(text)
         metadata = build_source_metadata(source)
+
+        if not chunks:
+            print("  !! skipped source because no text chunks were extracted")
+            continue
 
         print(f"Extracted {len(chunks)} chunks")
 

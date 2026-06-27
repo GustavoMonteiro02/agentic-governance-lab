@@ -612,3 +612,7 @@ python -m scripts.ingest_rag
 The downloader validates file content before saving. If one official source blocks automated downloads, the script now skips that source instead of stopping the whole ingestion.
 
 This project pins the local Qdrant Docker image to `qdrant/qdrant:v1.16.1` to match `qdrant-client==1.16.1` and avoid client/server compatibility warnings.
+
+### Filter tip
+
+If you select a specific document in the UI, the app now sends only `source_id` as the metadata filter. This avoids impossible combinations such as `source_id=nist_ai_rmf_1_0` together with `category=principles` and `jurisdiction_code=EU`. NIST AI RMF is indexed as `category=framework` and `jurisdiction_code=US`, while `principles`/`OECD` belong to the OECD document.

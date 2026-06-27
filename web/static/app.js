@@ -3,6 +3,7 @@ const state = {
   chatHistory: [],
   isLoading: false,
   latestEvalRunId: null,
+  sourcesById: {},
 };
 
 const messagesEl = document.getElementById("messages");
@@ -25,6 +26,7 @@ const refreshEvalsButton = document.getElementById("refreshEvalsButton");
 const exportEvalJsonButton = document.getElementById("exportEvalJsonButton");
 const exportEvalCsvButton = document.getElementById("exportEvalCsvButton");
 const exportEvalMdButton = document.getElementById("exportEvalMdButton");
+const clearFiltersButton = document.getElementById("clearFiltersButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -231,12 +233,31 @@ async function loadMetadataOptions() {
     fillSelect(filters.jurisdiction_code, data.options.jurisdiction_code, "All jurisdictions");
     fillSelect(filters.source_type, data.options.source_type, "All source types");
     fillSelect(filters.topic, data.options.topic, "All topics");
+    state.sourcesById = Object.fromEntries((data.sources || []).map((source) => [source.id, source]));
   } catch (error) { console.warn("Could not load metadata options", error); }
 }
 function fillSelect(selectEl, options = [], placeholder = "All") { selectEl.innerHTML = `<option value="">${escapeHtml(placeholder)}</option>` + options.map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join(""); }
 
+function clearMetadataFiltersExceptSource() {
+  for (const [key, element] of Object.entries(filters)) {
+    if (key === "source_id") continue;
+    element.value = "";
+  }
+}
+
+function clearAllFilters() {
+  for (const element of Object.values(filters)) element.value = "";
+}
+
 function buildFiltersPayload() {
   const payload = {};
+  const selectedSource = filters.source_id.value.trim();
+
+  // A concrete document selection is already the strongest possible filter.
+  // Sending source_id together with stale category/jurisdiction/topic values can create
+  // impossible combinations, e.g. NIST source_id + EU jurisdiction + principles category.
+  if (selectedSource) return { source_id: selectedSource };
+
   for (const [key, element] of Object.entries(filters)) {
     const rawValue = element.value.trim();
     if (!rawValue) continue;
@@ -481,6 +502,9 @@ uploadControlsEl.addEventListener("submit", async (event) => {
     await loadMetadataOptions(); await checkHealth();
   } catch (error) { appendMessage({ role: "assistant", content: error.message, meta: "Upload error", isError: true }); }
 });
+
+if (clearFiltersButton) clearFiltersButton.addEventListener("click", () => { clearAllFilters(); });
+filters.source_id.addEventListener("change", () => { if (filters.source_id.value.trim()) clearMetadataFiltersExceptSource(); });
 
 if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
 if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);

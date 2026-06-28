@@ -51,6 +51,7 @@ class AgentToolRegistry:
         text = args.system_description.lower()
         signals: List[str] = []
         risk_level = "unknown"
+        governance_topics: List[str] = []
 
         prohibited_terms = [
             "social scoring",
@@ -64,6 +65,8 @@ class AgentToolRegistry:
         high_risk_terms = [
             "employment",
             "recruitment",
+            "candidate screening",
+            "cv screening",
             "credit",
             "education",
             "school",
@@ -75,27 +78,65 @@ class AgentToolRegistry:
             "insurance",
             "public services",
         ]
+        privacy_terms = [
+            "meeting",
+            "record",
+            "recording",
+            "transcript",
+            "transcription",
+            "audio",
+            "voice",
+            "video",
+            "employee",
+            "customer",
+            "personal data",
+            "insights",
+            "analytics",
+            "monitoring",
+        ]
+        transparency_terms = ["chatbot", "assistant", "recommendation", "summarization", "summary", "decision support"]
 
         for term in prohibited_terms:
             if term in text:
                 signals.append(term)
                 risk_level = "prohibited"
+                governance_topics.append("prohibited_practices")
 
         if risk_level != "prohibited":
             for term in high_risk_terms:
                 if term in text:
                     signals.append(term)
                     risk_level = "high"
+                    governance_topics.append("high_risk_ai")
 
-        if risk_level == "unknown" and any(term in text for term in ["chatbot", "recommendation", "summarization", "analytics"]):
-            risk_level = "medium"
+        for term in privacy_terms:
+            if term in text:
+                signals.append(term)
+                if "privacy" not in governance_topics:
+                    governance_topics.append("privacy")
+                if risk_level == "unknown":
+                    risk_level = "medium"
+
+        for term in transparency_terms:
+            if term in text:
+                signals.append(term)
+                if "transparency" not in governance_topics:
+                    governance_topics.append("transparency")
+                if risk_level == "unknown":
+                    risk_level = "medium"
 
         if risk_level == "unknown":
             risk_level = "low"
+            governance_topics.append("general_governance")
+
+        # Remove duplicates while preserving order.
+        deduped_signals = list(dict.fromkeys(signals))
+        deduped_topics = list(dict.fromkeys(governance_topics))
 
         return {
             "risk_level_hint": risk_level,
-            "signals": signals,
+            "signals": deduped_signals,
+            "governance_topics": deduped_topics,
             "note": "Rule-based pre-classification only; final answer must be grounded in retrieved documents.",
         }
 

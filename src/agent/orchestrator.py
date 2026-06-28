@@ -1,7 +1,14 @@
 from typing import Any, Dict, List, Optional, TypedDict
 
 from src.agent.prompts import AGENT_SYSTEM_PROMPT, ASSESSMENT_JSON_INSTRUCTIONS
-from src.agent.structured_outputs import AgentRunResponse, AgentToolCall, AiSystemAssessment, HumanReviewDecision
+from src.agent.structured_outputs import (
+    AgentRunResponse,
+    AgentToolCall,
+    AiSystemAssessment,
+    HumanReviewDecision,
+    MissingInformation,
+    Obligation,
+)
 from src.agent.tools import AgentToolRegistry, ClassifyAiSystemInput, GenerateChecklistInput, SearchDocumentsInput
 from src.guardrails import GuardrailEngine
 from src.observability.tracing import TraceLogger
@@ -154,7 +161,10 @@ class GovernanceAgentOrchestrator:
             AgentToolCall(
                 name="classify_ai_system",
                 arguments=args.model_dump(),
-                result_summary=f"risk_level_hint={result.get('risk_level_hint')}; signals={result.get('signals')}",
+                result_summary=(
+                    f"risk_level_hint={result.get('risk_level_hint')}; "
+                    f"topics={result.get('governance_topics')}; signals={result.get('signals')}"
+                ),
             ).model_dump()
         )
         self.trace_logger.add_event(state["trace_id"], "tool_call", state["tool_calls"][-1])
@@ -162,12 +172,7 @@ class GovernanceAgentOrchestrator:
 
     def _retrieve_node(self, state: GovernanceAgentState) -> GovernanceAgentState:
         classification = state.get("classification", {})
-        retrieval_query = (
-            f"{state.get('question')}\n"
-            f"AI system description: {state.get('system_description')}\n"
-            f"Risk hint: {classification.get('risk_level_hint')} signals: {classification.get('signals')}\n"
-            "Find applicable obligations, risk classification evidence, prohibited/high-risk practices, GDPR/privacy relevance, governance controls."
-        )
+        retrieval_query = self._build_retrieval_query(state, classification)
         args = SearchDocumentsInput(
             query=retrieval_query,
             top_k=state.get("top_k", 5),
@@ -176,12 +181,34 @@ class GovernanceAgentOrchestrator:
             filters=state.get("filters", {}),
         )
         result = self.tools.search_documents(args)
+
+        # If the agent receives stale/impossible UI filters, do a transparent fallback
+        # with relaxed filters. This prevents the Agent Workbench from appearing as if
+        # it has no document context when the Qdrant index is actually populated.
+        if not result.get("sources") and args.filters:
+            relaxed_args = SearchDocumentsInput(
+                query=retrieval_query,
+                top_k=state.get("top_k", 5),
+                candidate_k=state.get("candidate_k", 25),
+                retrieval_mode=state.get("retrieval_mode", "hybrid"),
+                filters={},
+            )
+            relaxed_result = self.tools.search_documents(relaxed_args)
+            if relaxed_result.get("sources"):
+                relaxed_result["applied_filters"] = {}
+                relaxed_result["retrieval_strategy"]["filter_fallback"] = "relaxed_filters_after_zero_results"
+                result = relaxed_result
+
         state["retrieval"] = result
         state.setdefault("tool_calls", []).append(
             AgentToolCall(
                 name="search_documents",
                 arguments=args.model_dump(),
-                result_summary=f"sources={len(result.get('sources', []))}; mode={result.get('retrieval_strategy', {}).get('type')}",
+                result_summary=(
+                    f"sources={len(result.get('sources', []))}; "
+                    f"mode={result.get('retrieval_strategy', {}).get('type')}; "
+                    f"fallback={result.get('retrieval_strategy', {}).get('filter_fallback', 'none')}"
+                ),
             ).model_dump()
         )
         self.trace_logger.add_event(
@@ -189,11 +216,33 @@ class GovernanceAgentOrchestrator:
             "tool_call",
             {
                 "name": "search_documents",
+                "query_preview": retrieval_query[:500],
                 "source_count": len(result.get("sources", [])),
                 "retrieval_strategy": result.get("retrieval_strategy"),
             },
         )
         return state
+
+    def _build_retrieval_query(self, state: GovernanceAgentState, classification: Dict[str, Any]) -> str:
+        description = state.get("system_description", "")
+        question = state.get("question", "")
+        topics = ", ".join(classification.get("governance_topics") or [])
+        signals = ", ".join(classification.get("signals") or [])
+        # Broad legal/governance terms help the agent retrieve context even when the
+        # user's question is short, e.g. "Is this okay by AI laws?".
+        return f"""
+User question: {question}
+AI system description: {description}
+Rule-based risk hint: {classification.get('risk_level_hint')}
+Detected signals: {signals}
+Detected governance topics: {topics}
+
+Retrieve evidence from AI governance documents for:
+- EU AI Act risk classification, prohibited practices, high-risk systems, transparency and deployer/provider obligations;
+- GDPR/privacy relevance, personal data, recordings, transcripts, monitoring, lawful basis, transparency and data protection controls;
+- NIST AI Risk Management Framework governance, map, measure, manage, trustworthiness and risk controls;
+- OECD AI principles, accountability, transparency, human oversight and responsible AI.
+""".strip()
 
     def _assessment_node(self, state: GovernanceAgentState) -> GovernanceAgentState:
         retrieval = state.get("retrieval", {})
@@ -204,7 +253,9 @@ class GovernanceAgentOrchestrator:
                 "title": source.get("title"),
                 "source_id": source.get("source_id"),
                 "category": source.get("category"),
+                "jurisdiction_code": source.get("jurisdiction_code"),
                 "year": source.get("year"),
+                "preview": source.get("preview"),
             }
             for source in sources
         ]
@@ -225,6 +276,14 @@ Retrieved source summary:
 Retrieved context:
 {retrieval.get('context', '')}
 
+Instructions:
+- Use the retrieved context and source labels whenever sources are available.
+- If sources are available, likely_applicable_documents should include the relevant source titles.
+- If sources are available, include at least 2 practical governance obligations unless the context clearly says none apply.
+- Each obligation should include source_labels such as ["S1"] or ["S2"].
+- Do not provide definitive legal advice.
+- If the description is too vague, add missing_information items instead of guessing.
+
 {ASSESSMENT_JSON_INSTRUCTIONS}
 """.strip()
 
@@ -239,6 +298,7 @@ Retrieved context:
         except Exception as exc:
             assessment = self._fallback_assessment(state, str(exc))
 
+        assessment = self._augment_assessment_with_evidence(assessment, state)
         checklist = self.tools.generate_checklist(GenerateChecklistInput(assessment=assessment.model_dump()))
         state["assessment"] = assessment.model_dump()
         state["checklist"] = checklist
@@ -253,6 +313,98 @@ Retrieved context:
             },
         )
         return state
+
+    def _augment_assessment_with_evidence(self, assessment: AiSystemAssessment, state: GovernanceAgentState) -> AiSystemAssessment:
+        sources = state.get("retrieval", {}).get("sources", [])
+        if not sources:
+            return assessment
+
+        if not assessment.likely_applicable_documents:
+            assessment.likely_applicable_documents = list(dict.fromkeys([s.get("title", "") for s in sources[:4] if s.get("title")]))
+
+        existing_titles = {item.title.lower() for item in assessment.obligations}
+        description = state.get("system_description", "").lower()
+        all_labels = [s.get("label") for s in sources if s.get("label")]
+
+        def labels_for(*needles: str) -> List[str]:
+            labels: List[str] = []
+            for source in sources:
+                haystack = " ".join(
+                    [
+                        str(source.get("title") or ""),
+                        str(source.get("source_id") or ""),
+                        str(source.get("category") or ""),
+                        str(source.get("source_type") or ""),
+                        " ".join(source.get("topics") or []),
+                    ]
+                ).lower()
+                if any(needle in haystack for needle in needles):
+                    labels.append(source.get("label"))
+            return [label for label in labels if label] or all_labels[:2]
+
+        def add_obligation(title: str, description_text: str, labels: List[str], confidence: float = 0.72) -> None:
+            if title.lower() in existing_titles:
+                return
+            existing_titles.add(title.lower())
+            assessment.obligations.append(
+                Obligation(
+                    title=title,
+                    description=description_text,
+                    source_labels=labels[:3],
+                    confidence=confidence,
+                )
+            )
+
+        if any(term in description for term in ["meeting", "record", "recording", "transcript", "audio", "voice", "employee", "customer", "personal data"]):
+            add_obligation(
+                "Assess privacy and personal-data impacts",
+                "Meeting recordings, transcripts or behavioural insights may involve personal data. Identify data categories, lawful basis, transparency notices, retention period, access controls and data-subject rights before deployment.",
+                labels_for("gdpr", "privacy", "data"),
+            )
+
+        add_obligation(
+            "Document intended purpose, users and deployment context",
+            "Before implementation, record the intended purpose, affected users, deployment context and whether the system supports or influences decisions. This is needed to assess AI Act, privacy and governance obligations.",
+            labels_for("ai_act", "eu ai act", "risk", "nist"),
+            confidence=0.68,
+        )
+
+        if any(source.get("source_id") == "nist_ai_rmf_1_0" for source in sources):
+            add_obligation(
+                "Apply AI risk-management controls",
+                "Use a risk-management process to govern, map, measure and manage risks, including validity, reliability, safety, security, accountability, transparency, explainability, privacy and fairness considerations.",
+                labels_for("nist", "risk management"),
+            )
+
+        if any("eu_ai_act" in str(source.get("source_id")) for source in sources):
+            add_obligation(
+                "Check AI Act category and transparency duties",
+                "Confirm whether the system is prohibited, high-risk, limited-risk or lower-risk under the EU AI Act, and document any transparency or human oversight duties that may apply.",
+                labels_for("eu_ai_act", "ai act"),
+            )
+
+        if not assessment.missing_information:
+            assessment.missing_information.append(
+                MissingInformation(
+                    field="deployment_context",
+                    reason="The answer depends on who uses the system, whose data is processed, whether people are monitored or evaluated, and whether outputs influence decisions.",
+                )
+            )
+
+        if assessment.confidence < 0.55 and sources:
+            assessment.confidence = 0.62
+
+        if not assessment.recommended_next_steps:
+            assessment.recommended_next_steps = [
+                "Create a short AI system card with purpose, users, data categories, outputs and decision impact.",
+                "Run a privacy and governance review before production deployment.",
+                "Keep human review for outputs that may affect people or compliance decisions.",
+            ]
+
+        if not assessment.caveats:
+            assessment.caveats = ["This is an informational governance assessment based on indexed sources, not legal advice."]
+
+        return assessment
 
     def _output_guardrails_node(self, state: GovernanceAgentState) -> GovernanceAgentState:
         answer = self._build_answer_text(state)
@@ -296,7 +448,7 @@ Retrieved context:
         checklist = state.get("checklist", {}).get("checklist", [])
         source_labels = []
         for source in state.get("retrieval", {}).get("sources", []):
-            source_labels.append(f"[{source.get('label')}] {source.get('title')}")
+            source_labels.append(f"[{source.get('label')}] {source.get('title')} — {source.get('category')} · {source.get('jurisdiction_code')} · {source.get('year')}")
 
         obligations = "\n".join(
             f"- {item.title}: {item.description} {' '.join(item.source_labels)}"
@@ -339,12 +491,61 @@ Retrieved context:
 This is informational AI governance guidance based on indexed documents, not legal advice.
 """.strip()
 
+    def _build_run_steps(self, state: GovernanceAgentState) -> List[Dict[str, Any]]:
+        retrieval = state.get("retrieval", {})
+        strategy = retrieval.get("retrieval_strategy", {}) or {}
+        first_stage = strategy.get("first_stage", {}) or {}
+        sources = retrieval.get("sources", []) or []
+        assessment = state.get("assessment", {}) or {}
+        review = state.get("human_review", {}) or {}
+        output_guardrails = state.get("output_guardrails", {}) or {}
+        input_guardrails = state.get("input_guardrails", {}) or {}
+
+        return [
+            {
+                "label": "Input guardrails",
+                "status": "warning" if input_guardrails.get("warnings") else "ok",
+                "detail": f"{len(input_guardrails.get('warnings', []) or [])} warning(s)",
+            },
+            {
+                "label": "Classify AI system",
+                "status": "ok",
+                "detail": f"risk hint: {state.get('classification', {}).get('risk_level_hint', 'unknown')}",
+            },
+            {
+                "label": "Search documents tool",
+                "status": "ok" if sources else "warning",
+                "detail": f"{len(sources)} final source(s); dense={first_stage.get('dense_candidate_count', 'n/a')}; keyword={first_stage.get('keyword_candidate_count', 'n/a')}",
+            },
+            {
+                "label": "Hybrid reranking",
+                "status": "ok" if sources else "warning",
+                "detail": f"{strategy.get('llm_reranker_status', 'unknown')} · candidates={strategy.get('candidate_count', 'n/a')}",
+            },
+            {
+                "label": "Structured assessment",
+                "status": "ok" if assessment.get("obligations") else "warning",
+                "detail": f"risk={assessment.get('risk_level', 'unknown')} · obligations={len(assessment.get('obligations', []) or [])}",
+            },
+            {
+                "label": "Output guardrails",
+                "status": "warning" if output_guardrails.get("warnings") else "ok",
+                "detail": f"{len(output_guardrails.get('warnings', []) or [])} warning(s)",
+            },
+            {
+                "label": "Human review",
+                "status": "warning" if review.get("required") else "ok",
+                "detail": review.get("status", "n/a"),
+            },
+        ]
+
     def _state_to_response(self, state: GovernanceAgentState) -> AgentRunResponse:
         assessment = AiSystemAssessment.model_validate(state.get("assessment", {}))
         review = HumanReviewDecision.model_validate(state.get("human_review", {}))
         return AgentRunResponse(
             answer=state.get("answer", ""),
             assessment=assessment,
+            run_steps=self._build_run_steps(state),
             sources=state.get("retrieval", {}).get("sources", []),
             tool_calls=[AgentToolCall.model_validate(item) for item in state.get("tool_calls", [])],
             guardrails={

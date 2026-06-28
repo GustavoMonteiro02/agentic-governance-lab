@@ -87,6 +87,7 @@ class RagSource(BaseModel):
 class RagChatResponse(BaseModel):
     answer: str
     sources: List[RagSource]
+    run_steps: List[Dict[str, Any]] = Field(default_factory=list)
     applied_filters: Dict[str, Any] = Field(default_factory=dict)
     retrieval_strategy: Dict[str, Any] = Field(default_factory=dict)
     guardrails: Dict[str, Any] = Field(default_factory=dict)

@@ -118,7 +118,7 @@ function clearMessages() {
   else renderEmptyState();
 }
 
-function appendMessage({ role, content, meta = "", sources = [], appliedFilters = {}, retrievalStrategy = null, guardrails = null, humanReview = null, toolCalls = [], traceId = null, isError = false }) {
+function appendMessage({ role, content, meta = "", sources = [], appliedFilters = {}, retrievalStrategy = null, guardrails = null, humanReview = null, toolCalls = [], runSteps = [], traceId = null, isError = false }) {
   const emptyState = messagesEl.querySelector(".empty-state");
   if (emptyState) emptyState.remove();
   const node = messageTemplate.content.firstElementChild.cloneNode(true);
@@ -126,11 +126,12 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
   if (isError) node.classList.add("error");
   node.querySelector(".message-role").textContent = role === "user" ? "You" : "Assistant";
   node.querySelector(".message-meta").textContent = meta;
-  node.querySelector(".message-content").textContent = content;
+  node.querySelector(".message-content").innerHTML = renderMarkdown(content);
 
   const detailsEl = node.querySelector(".applied-filters");
   const detailParts = [];
   if (traceId) detailParts.push(`<strong>Trace</strong><div class="filter-tags"><span>${escapeHtml(traceId)}</span></div>`);
+  if (runSteps && runSteps.length) detailParts.push(renderRunSteps(runSteps));
   if (retrievalStrategy) detailParts.push(renderStrategy(retrievalStrategy));
   if (guardrails) detailParts.push(renderGuardrails(guardrails));
   if (humanReview) detailParts.push(renderHumanReview(humanReview));
@@ -148,6 +149,57 @@ function appendMessage({ role, content, meta = "", sources = [], appliedFilters 
 
   messagesEl.appendChild(node);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function renderRunSteps(steps) {
+  return `
+    <strong>Execution flow</strong>
+    <div class="step-flow">
+      ${steps.map((step, index) => `
+        <div class="step-card ${escapeHtml(step.status || "ok")}">
+          <div class="step-index">${index + 1}</div>
+          <div>
+            <strong>${escapeHtml(step.label || "Step")}</strong>
+            <small>${escapeHtml(step.detail || "")}</small>
+          </div>
+        </div>`).join("")}
+    </div>`;
+}
+
+function renderMarkdown(content) {
+  const escaped = escapeHtml(content || "");
+  return escaped
+    .replace(/^### (.*)$/gm, "<h3>$1</h3>")
+    .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+    .replace(/^# (.*)$/gm, "<h1>$1</h1>")
+    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+    .replace(/^- (.*)$/gm, '<div class="bullet-line">• $1</div>')
+    .replace(/\n/g, "<br />");
+}
+
+function showProcessingSteps(mode) {
+  const emptyState = messagesEl.querySelector(".empty-state");
+  if (emptyState) emptyState.remove();
+  const steps = mode === "agent"
+    ? ["Input guardrails", "Classify system", "Search documents", "Build structured assessment", "Guardrails + human review"]
+    : mode === "rag"
+      ? ["Embed query", "Dense + keyword search", "Fusion", "Rerank", "Generate grounded answer"]
+      : ["Call Gemini", "Generate answer"];
+  const node = document.createElement("article");
+  node.className = "message assistant processing-card";
+  node.innerHTML = `
+    <div class="message-header"><strong class="message-role">Assistant</strong><small>working...</small></div>
+    <div class="processing-title">Showing the pipeline while the request runs</div>
+    <div class="step-flow">
+      ${steps.map((step, index) => `
+        <div class="step-card pending">
+          <div class="step-index">${index + 1}</div>
+          <div><strong>${escapeHtml(step)}</strong><small>pending / running</small></div>
+        </div>`).join("")}
+    </div>`;
+  messagesEl.appendChild(node);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return node;
 }
 
 function renderStrategy(strategy) {
@@ -285,7 +337,7 @@ async function sendRagQuestion(question) {
   const response = await fetch("/rag/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(commonRagPayload(question)) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  appendMessage({ role: "assistant", content: data.answer, meta: `${data.sources.length} source(s)`, sources: data.sources, appliedFilters: data.applied_filters, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, traceId: data.trace_id });
+  appendMessage({ role: "assistant", content: data.answer, meta: `${data.sources.length} source(s)`, sources: data.sources, appliedFilters: data.applied_filters, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, runSteps: data.run_steps || [], traceId: data.trace_id });
 }
 
 async function sendAgentAnalysis(question) {
@@ -295,7 +347,7 @@ async function sendAgentAnalysis(question) {
   const response = await fetch("/agent/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${Number(data.assessment.confidence).toFixed(2)}`, sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, traceId: data.trace_id });
+  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${Number(data.assessment.confidence).toFixed(2)}`, sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps || [], traceId: data.trace_id });
 }
 
 async function sendNormalChat(question) {
@@ -462,12 +514,13 @@ composerEl.addEventListener("submit", async (event) => {
   appendMessage({ role: "user", content: question, meta: state.mode });
   inputEl.value = "";
   setLoading(true);
+  const processingEl = showProcessingSteps(state.mode);
   try {
     if (state.mode === "agent") await sendAgentAnalysis(question);
     else if (state.mode === "rag") await sendRagQuestion(question);
     else await sendNormalChat(question);
   } catch (error) { appendMessage({ role: "assistant", content: error.message, meta: "Error", isError: true }); }
-  finally { setLoading(false); inputEl.focus(); }
+  finally { if (processingEl) processingEl.remove(); setLoading(false); inputEl.focus(); }
 });
 
 inputEl.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); composerEl.requestSubmit(); } });

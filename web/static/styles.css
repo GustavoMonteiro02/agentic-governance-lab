@@ -581,3 +581,101 @@ h1 {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Visual transparency additions: agent/RAG execution flow */
+.step-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.step-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid rgba(138, 180, 255, 0.22);
+  border-radius: 14px;
+  background: rgba(138, 180, 255, 0.08);
+}
+
+.step-card.ok {
+  border-color: rgba(155, 231, 192, 0.35);
+  background: rgba(155, 231, 192, 0.09);
+}
+
+.step-card.warning {
+  border-color: rgba(247, 201, 72, 0.38);
+  background: rgba(247, 201, 72, 0.08);
+}
+
+.step-card.pending {
+  position: relative;
+  overflow: hidden;
+}
+
+.step-card.pending::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(168, 199, 250, 0.12), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  100% { transform: translateX(100%); }
+}
+
+.step-index {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #08111f;
+  background: var(--accent-strong);
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+
+.step-card strong {
+  display: block;
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+}
+
+.step-card small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.processing-title {
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+
+.message-content h1,
+.message-content h2,
+.message-content h3 {
+  margin: 12px 0 8px;
+  line-height: 1.25;
+}
+
+.message-content h1 { font-size: 1.25rem; }
+.message-content h2 { font-size: 1.15rem; }
+.message-content h3 { font-size: 1.02rem; color: var(--accent-strong); }
+
+.bullet-line {
+  margin: 4px 0 4px 8px;
+}
+
+.source-card p {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}

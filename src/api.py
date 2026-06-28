@@ -136,6 +136,7 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
         trace_logger.add_event(run_id, "retrieval", result.get("retrieval_strategy", {}))
         trace_logger.add_event(run_id, "guardrail_output", output_guardrails)
         result["guardrails"] = {"input": input_guardrails, "output": output_guardrails}
+        result["run_steps"] = build_rag_run_steps(result, input_guardrails, output_guardrails)
         result["trace_id"] = run_id
         trace_logger.end_run(
             run_id,
@@ -293,6 +294,49 @@ def review_decision(request: ReviewDecisionRequest) -> ReviewDecisionResponse:
         status="approved" if request.approved else "rejected_or_needs_changes",
     )
 
+
+
+def build_rag_run_steps(result: Dict[str, Any], input_guardrails: Dict[str, Any], output_guardrails: Dict[str, Any]) -> List[Dict[str, Any]]:
+    strategy = result.get("retrieval_strategy", {}) or {}
+    first_stage = strategy.get("first_stage", {}) or {}
+    sources = result.get("sources", []) or []
+    return [
+        {
+            "label": "Input guardrails",
+            "status": "warning" if input_guardrails.get("warnings") else "ok",
+            "detail": f"{len(input_guardrails.get('warnings', []) or [])} warning(s)",
+        },
+        {
+            "label": "Query embedding",
+            "status": "ok",
+            "detail": "Gemini embedding generated for semantic search",
+        },
+        {
+            "label": "Qdrant dense search",
+            "status": "ok" if first_stage.get("dense_candidate_count", 0) else "warning",
+            "detail": f"{first_stage.get('dense_candidate_count', 0)} dense candidate(s)",
+        },
+        {
+            "label": "Lexical keyword search",
+            "status": "ok" if first_stage.get("keyword_candidate_count", 0) else "warning",
+            "detail": f"{first_stage.get('keyword_candidate_count', 0)} keyword candidate(s)",
+        },
+        {
+            "label": "Fusion + reranking",
+            "status": "ok" if sources else "warning",
+            "detail": f"{strategy.get('llm_reranker_status', 'unknown')} · final sources={len(sources)}",
+        },
+        {
+            "label": "Answer grounding",
+            "status": "ok" if sources else "warning",
+            "detail": "answer generated from retrieved context" if sources else "no sources available",
+        },
+        {
+            "label": "Output guardrails",
+            "status": "warning" if output_guardrails.get("warnings") else "ok",
+            "detail": f"{len(output_guardrails.get('warnings', []) or [])} warning(s)",
+        },
+    ]
 
 def build_metadata_options(sources: List[Dict[str, Any]]) -> Dict[str, List[MetadataOption]]:
     return {

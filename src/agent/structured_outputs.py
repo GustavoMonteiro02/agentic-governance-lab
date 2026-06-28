@@ -45,6 +45,7 @@ class HumanReviewDecision(BaseModel):
 class AgentRunResponse(BaseModel):
     answer: str
     assessment: AiSystemAssessment
+    run_steps: List[Dict[str, Any]] = Field(default_factory=list)
     sources: List[Dict[str, Any]] = Field(default_factory=list)
     tool_calls: List[AgentToolCall] = Field(default_factory=list)
     guardrails: Dict[str, Any] = Field(default_factory=dict)

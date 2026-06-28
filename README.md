@@ -616,3 +616,28 @@ This project pins the local Qdrant Docker image to `qdrant/qdrant:v1.16.1` to ma
 ### Filter tip
 
 If you select a specific document in the UI, the app now sends only `source_id` as the metadata filter. This avoids impossible combinations such as `source_id=nist_ai_rmf_1_0` together with `category=principles` and `jurisdiction_code=EU`. NIST AI RMF is indexed as `category=framework` and `jurisdiction_code=US`, while `principles`/`OECD` belong to the OECD document.
+
+## Latest UX / Agent Transparency Fixes
+
+This version adds extra visual feedback so the UI is not a black box:
+
+- Every RAG answer now shows an **Execution flow** panel: input guardrails, query embedding, dense search, keyword search, fusion/reranking, grounding, and output guardrails.
+- Every Agent Workbench answer now shows an **Execution flow** panel: input guardrails, system classification, document-search tool, hybrid reranking, structured assessment, output guardrails, and human-review decision.
+- While a request is running, the UI shows a temporary animated pipeline card.
+- Agent Workbench retrieval was strengthened so short questions like “Is this okay by AI laws?” still retrieve broader AI Act, GDPR, NIST AI RMF and OECD governance context.
+- The agent now transparently retries document retrieval without stale filters if a filtered search returns zero results.
+- PDF/text chunking is now sentence/word-aware to avoid chunks starting with broken words such as `nizational`.
+
+After this update, rebuild the Qdrant index so the cleaner chunking is applied:
+
+```bash
+rm -rf data/raw
+python -m scripts.download_sources
+python -m scripts.ingest_rag
+```
+
+Then run the UI:
+
+```bash
+uvicorn src.api:app --reload
+```

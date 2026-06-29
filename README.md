@@ -641,3 +641,72 @@ Then run the UI:
 ```bash
 uvicorn src.api:app --reload
 ```
+
+## Persistent chats and readable traces
+
+This version adds a local conversation store and a more readable observability layer.
+
+### Saved chats
+
+The UI now keeps conversations in:
+
+```text
+data/chats/
+```
+
+Each saved chat contains the full UI message payload, including:
+
+```text
+mode
+user/assistant messages
+RAG sources
+applied filters
+retrieval strategy
+run steps
+guardrails
+human-review decision
+tool calls
+trace id
+```
+
+Use the **Saved chats** bar in the UI to:
+
+```text
+create a new chat
+load old chats
+delete a chat
+refresh chat history
+```
+
+The **Clear view** button only clears the current screen view. It does not delete the saved chat from `data/chats`.
+
+### Readable traces
+
+The Trace dashboard now has two levels:
+
+```text
+Trace list: high-level cards with run type, status, duration and key metrics
+Trace detail: readable timeline with inputs, retrieval metrics, guardrails, tool calls and output
+```
+
+Useful endpoints:
+
+```text
+GET /traces
+GET /traces/{run_id}
+GET /traces/{run_id}/view
+```
+
+The `/view` endpoint converts raw trace JSON into a UI-friendly timeline so the project no longer feels like a black box.
+
+### Conversation endpoints
+
+```text
+POST   /conversations
+GET    /conversations
+GET    /conversations/{conversation_id}
+POST   /conversations/{conversation_id}/messages
+PATCH  /conversations/{conversation_id}
+DELETE /conversations/{conversation_id}
+POST   /conversations/{conversation_id}/clear
+```

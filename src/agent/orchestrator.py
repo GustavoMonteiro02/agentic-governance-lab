@@ -96,6 +96,17 @@ class GovernanceAgentOrchestrator:
                 state = self._run_sequential(state)
 
             response = self._state_to_response(state)
+            self.trace_logger.add_event(run_id, "run_steps", {"steps": response.run_steps})
+            self.trace_logger.add_event(
+                run_id,
+                "final_assessment",
+                {
+                    "risk_level": response.assessment.risk_level,
+                    "confidence": response.assessment.confidence,
+                    "source_count": len(response.sources),
+                    "requires_human_review": response.human_review.required,
+                },
+            )
             self.trace_logger.end_run(
                 run_id,
                 status="success",

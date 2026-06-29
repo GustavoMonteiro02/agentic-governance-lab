@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from src.agent.orchestrator import GovernanceAgentOrchestrator
+from src.chat_store import ChatStore
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
 from src.guardrails import GuardrailEngine
@@ -33,6 +34,9 @@ from src.schemas import (
     ReviewDecisionRequest,
     ReviewDecisionResponse,
     EvaluationRunRequest,
+    ConversationCreateRequest,
+    ConversationMessageRequest,
+    ConversationRenameRequest,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -45,6 +49,7 @@ provider = GeminiProvider()
 rag_pipeline = RagPipeline()
 guardrails = GuardrailEngine()
 trace_logger = TraceLogger()
+chat_store = ChatStore()
 agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
 
 if STATIC_DIR.exists():
@@ -71,12 +76,17 @@ def health() -> Dict[str, str]:
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest) -> ChatResponse:
+    preview = " ".join(message.content for message in request.messages if message.role == "user")[-500:]
+    run_id = trace_logger.start_run("normal_chat", {"question": preview, "message_count": len(request.messages)})
     try:
         answer = provider.chat(request.messages)
+        trace_logger.add_event(run_id, "llm_generation", {"provider": provider.provider_name, "model": provider.model})
+        trace_logger.end_run(run_id, status="success", output={"answer_preview": answer[:500]})
     except Exception as exc:
+        trace_logger.end_run(run_id, status="error", error=str(exc))
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    return ChatResponse(provider=provider.provider_name, model=provider.model, answer=answer)
+    return ChatResponse(provider=provider.provider_name, model=provider.model, answer=answer, trace_id=run_id)
 
 
 @app.get("/rag/stats")
@@ -137,6 +147,7 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
         trace_logger.add_event(run_id, "guardrail_output", output_guardrails)
         result["guardrails"] = {"input": input_guardrails, "output": output_guardrails}
         result["run_steps"] = build_rag_run_steps(result, input_guardrails, output_guardrails)
+        trace_logger.add_event(run_id, "run_steps", {"steps": result["run_steps"]})
         result["trace_id"] = run_id
         trace_logger.end_run(
             run_id,
@@ -223,6 +234,64 @@ def get_trace(run_id: str) -> Dict[str, Any]:
     if trace is None:
         raise HTTPException(status_code=404, detail="Trace not found")
     return trace
+
+
+@app.get("/traces/{run_id}/view")
+def get_trace_view(run_id: str) -> Dict[str, Any]:
+    trace = trace_logger.get_trace_view(run_id)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return trace
+
+
+@app.post("/conversations")
+def create_conversation(request: ConversationCreateRequest) -> Dict[str, Any]:
+    return chat_store.create_conversation(mode=request.mode, title=request.title)
+
+
+@app.get("/conversations")
+def list_conversations(limit: int = 50) -> List[Dict[str, Any]]:
+    return chat_store.list_conversations(limit=limit)
+
+
+@app.get("/conversations/{conversation_id}")
+def get_conversation(conversation_id: str) -> Dict[str, Any]:
+    conversation = chat_store.get_conversation(conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conversation
+
+
+@app.post("/conversations/{conversation_id}/messages")
+def add_conversation_message(conversation_id: str, request: ConversationMessageRequest) -> Dict[str, Any]:
+    try:
+        return chat_store.add_message(conversation_id, request.model_dump())
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+
+@app.patch("/conversations/{conversation_id}")
+def rename_conversation(conversation_id: str, request: ConversationRenameRequest) -> Dict[str, Any]:
+    try:
+        return chat_store.rename_conversation(conversation_id, request.title)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+
+
+@app.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str) -> Dict[str, Any]:
+    deleted = chat_store.delete_conversation(conversation_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"deleted": True, "conversation_id": conversation_id}
+
+
+@app.post("/conversations/{conversation_id}/clear")
+def clear_conversation(conversation_id: str) -> Dict[str, Any]:
+    try:
+        return chat_store.clear_messages(conversation_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
 
 
 @app.get("/evals/cases")

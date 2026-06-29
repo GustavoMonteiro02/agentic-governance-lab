@@ -679,3 +679,219 @@ h1 {
   word-break: normal;
   overflow-wrap: anywhere;
 }
+
+/* Persistent chat history */
+.conversation-bar {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) auto auto auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(11, 16, 32, 0.48);
+}
+
+.conversation-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.conversation-picker span,
+.conversation-bar small {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.conversation-picker select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(11, 16, 32, 0.78);
+  color: var(--text);
+  padding: 0 12px;
+}
+
+.conversation-bar small {
+  grid-column: 1 / -1;
+}
+
+.danger-button {
+  color: var(--danger);
+  border-color: rgba(255, 180, 171, 0.35) !important;
+}
+
+.tiny {
+  border: 1px solid rgba(138, 180, 255, 0.3);
+  background: rgba(138, 180, 255, 0.1);
+  color: var(--accent-strong);
+  border-radius: 999px;
+  padding: 4px 9px;
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+
+/* Readable trace dashboard */
+.trace-dashboard-header {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(11, 16, 32, 0.42);
+  margin-bottom: 14px;
+}
+
+.trace-dashboard-header h2,
+.trace-detail h2 {
+  margin: 0 0 8px;
+}
+
+.trace-dashboard-header p,
+.trace-detail p {
+  color: var(--muted);
+}
+
+.trace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.trace-card,
+.trace-detail {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: rgba(18, 26, 47, 0.72);
+  padding: 16px;
+}
+
+.trace-card.success {
+  border-color: rgba(155, 231, 192, 0.25);
+}
+
+.trace-card.error {
+  border-color: rgba(255, 180, 171, 0.35);
+}
+
+.trace-card-head,
+.trace-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.trace-card-head span,
+.trace-status {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--muted);
+  background: rgba(11, 16, 32, 0.5);
+  font-size: 0.82rem;
+}
+
+.trace-status.success {
+  color: var(--success);
+  border-color: rgba(155, 231, 192, 0.35);
+}
+
+.trace-status.error {
+  color: var(--danger);
+  border-color: rgba(255, 180, 171, 0.35);
+}
+
+.trace-card p {
+  min-height: 48px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.trace-card small {
+  display: block;
+  margin: 10px 0;
+  color: var(--muted);
+}
+
+.trace-timeline {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.trace-step {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(138, 180, 255, 0.22);
+  border-radius: 16px;
+  background: rgba(11, 16, 32, 0.45);
+}
+
+.trace-step.warning {
+  border-color: rgba(247, 201, 72, 0.42);
+  background: rgba(247, 201, 72, 0.06);
+}
+
+.trace-step.error {
+  border-color: rgba(255, 180, 171, 0.38);
+  background: rgba(255, 180, 171, 0.07);
+}
+
+.trace-step-index {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #08111f;
+  background: var(--accent-strong);
+  font-weight: 800;
+}
+
+.trace-step-body strong {
+  display: block;
+  color: var(--accent-strong);
+}
+
+.trace-step-body small {
+  color: var(--muted);
+}
+
+.trace-step-body p {
+  margin: 7px 0;
+  color: var(--text);
+}
+
+.trace-json,
+.trace-step details {
+  margin-top: 10px;
+}
+
+.trace-json pre,
+.trace-step pre,
+.tool-call-list pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+@media (max-width: 760px) {
+  .conversation-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .conversation-picker {
+    grid-column: 1 / -1;
+  }
+}

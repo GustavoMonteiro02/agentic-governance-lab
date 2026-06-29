@@ -36,6 +36,17 @@
           <button class="mode-button" data-mode="evals" type="button">Evaluations</button>
         </div>
 
+        <div class="conversation-bar">
+          <label class="conversation-picker">
+            <span>Saved chats</span>
+            <select id="conversationSelect"></select>
+          </label>
+          <button class="secondary" id="newConversationButton" type="button">New chat</button>
+          <button class="secondary" id="refreshConversationsButton" type="button">Refresh</button>
+          <button class="secondary danger-button" id="deleteConversationButton" type="button">Delete</button>
+          <small id="conversationStatus">Chats are saved locally in data/chats.</small>
+        </div>
+
         <div class="field-grid" id="agentControls">
           <label class="field wide">
             <span>AI system description</span>
@@ -130,7 +141,7 @@
         <form class="composer" id="composer">
           <textarea id="questionInput" rows="3" placeholder="Describe an AI system or ask a governance question..." required></textarea>
           <div class="composer-actions">
-            <button class="secondary" id="clearButton" type="button">Clear</button>
+            <button class="secondary" id="clearButton" type="button">Clear view</button>
             <button class="primary" id="sendButton" type="submit">Send</button>
           </div>
         </form>

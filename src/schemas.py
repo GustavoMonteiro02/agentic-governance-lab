@@ -20,6 +20,7 @@ class ChatResponse(BaseModel):
     provider: str
     model: str
     answer: str
+    trace_id: Optional[str] = None
 
 
 class RagFilters(BaseModel):
@@ -141,6 +142,50 @@ class TraceSummary(BaseModel):
     duration_ms: Optional[int] = None
     event_count: int
     question: str = ""
+
+
+class ConversationCreateRequest(BaseModel):
+    mode: str = "agent"
+    title: Optional[str] = None
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(min_length=1)
+
+
+class ConversationMessageRequest(BaseModel):
+    role: str
+    content: str
+    mode: Optional[str] = None
+    meta: Optional[str] = None
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    applied_filters: Dict[str, Any] = Field(default_factory=dict)
+    retrieval_strategy: Optional[Dict[str, Any]] = None
+    guardrails: Optional[Dict[str, Any]] = None
+    human_review: Optional[Dict[str, Any]] = None
+    tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
+    run_steps: List[Dict[str, Any]] = Field(default_factory=list)
+    trace_id: Optional[str] = None
+    is_error: bool = False
+
+
+class ConversationSummary(BaseModel):
+    conversation_id: str
+    title: str
+    mode: str = "agent"
+    created_at: Optional[float] = None
+    updated_at: Optional[float] = None
+    message_count: int = 0
+    last_message_preview: str = ""
+
+
+class ConversationResponse(BaseModel):
+    conversation_id: str
+    title: str
+    mode: str = "agent"
+    created_at: Optional[float] = None
+    updated_at: Optional[float] = None
+    messages: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class EvaluationRunRequest(BaseModel):

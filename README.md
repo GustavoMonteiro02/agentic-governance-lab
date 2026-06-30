@@ -710,3 +710,17 @@ PATCH  /conversations/{conversation_id}
 DELETE /conversations/{conversation_id}
 POST   /conversations/{conversation_id}/clear
 ```
+
+---
+
+## Deep technical documentation
+
+I added a complete deep-dive documentation package in `docs/`.
+
+Start with:
+
+```text
+docs/00_START_HERE.md
+```
+
+It includes architecture diagrams, RAG flow, agent orchestration, tool/MCP explanation, guardrails, traces, evaluations, saved chats, dependency map and interview explanations.

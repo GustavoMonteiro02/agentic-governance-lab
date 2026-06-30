@@ -1,0 +1,26 @@
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad="0.3", nodesep="0.55", ranksep="0.65"];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, fillcolor="#f2fff8", color="#2e7654"];
+  edge [fontname="Helvetica", fontsize=10, color="#3f5f50"];
+
+  Start [label="Agent request\nsystem_description + question"];
+  S [label="State object\nGovernanceAgentState"];
+  G1 [label="Input guardrails"];
+  C [label="classify_ai_system tool\nrule-based risk hint"];
+  R [label="search_documents tool\nRAG retrieval"];
+  A [label="structured_assessment\nGemini JSON + Pydantic"];
+  Aug [label="evidence augmentation\nadds practical obligations"];
+  Ch [label="generate_checklist tool"];
+  G2 [label="Output guardrails"];
+  H [label="Human review decision"];
+  Resp [label="AgentRunResponse\nanswer + assessment + sources"];
+  Trace [label="TraceLogger\nevents + timeline"];
+
+  Start -> S -> G1 -> C -> R -> A -> Aug -> Ch -> G2 -> H -> Resp;
+  G1 -> Trace;
+  C -> Trace;
+  R -> Trace;
+  A -> Trace;
+  G2 -> Trace;
+  H -> Trace;
+}

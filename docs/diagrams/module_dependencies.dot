@@ -1,0 +1,53 @@
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.6"];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, fillcolor="#f8f8ff", color="#5a5a9a"];
+  edge [fontname="Helvetica", fontsize=9, color="#555577"];
+
+  api [label="src/api.py\nHTTP routes"];
+  schemas [label="src/schemas.py\nPydantic request/response models"];
+  config [label="src/config.py\.env settings"];
+  provider [label="providers/gemini_provider.py\nGemini SDK wrapper"];
+  rag [label="rag/pipeline.py\nRAG orchestration"];
+  qdrant [label="rag/vector_store.py\nQdrant access"];
+  reranker [label="rag/hybrid_reranker.py\nscoring + LLM rerank"];
+  loaders [label="rag/loaders.py\ndownload/extract"];
+  chunking [label="rag/chunking.py\nclean/split text"];
+  agent [label="agent/orchestrator.py\nLangGraph workflow"];
+  tools [label="agent/tools.py\ninternal tools"];
+  outputs [label="agent/structured_outputs.py\nPydantic structured output"];
+  guard [label="guardrails.py\nsafety checks"];
+  trace [label="observability/tracing.py\ntrace persistence"];
+  eval [label="evaluation/runner.py\neval engine"];
+  upload [label="documents/upload_ingestion.py\nupload ingestion"];
+  chats [label="chat_store.py\nconversation persistence"];
+  mcp [label="mcp_server/ai_law_mcp_server.py\nMCP tools"];
+
+  api -> schemas;
+  api -> provider;
+  api -> rag;
+  api -> agent;
+  api -> trace;
+  api -> eval;
+  api -> upload;
+  api -> chats;
+  api -> guard;
+  rag -> provider;
+  rag -> qdrant;
+  rag -> reranker;
+  qdrant -> config;
+  reranker -> provider;
+  loaders -> chunking;
+  agent -> tools;
+  agent -> provider;
+  agent -> outputs;
+  agent -> guard;
+  agent -> trace;
+  tools -> rag;
+  eval -> rag;
+  eval -> agent;
+  upload -> provider;
+  upload -> qdrant;
+  upload -> chunking;
+  upload -> loaders;
+  mcp -> tools;
+}

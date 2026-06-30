@@ -1,0 +1,49 @@
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.65"];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, fillcolor="#eef4ff", color="#315a9a"];
+  edge [fontname="Helvetica", fontsize=10, color="#46627f"];
+
+  User [label="User\nBrowser"];
+  UI [label="Web UI\nindex.html + app.js"];
+  API [label="FastAPI\nsrc/api.py"];
+
+  subgraph cluster_modes {
+    label="Application modes"; style="rounded"; color="#aab8d3";
+    Chat [label="Normal Chat\n/chat"];
+    RAG [label="RAG Chat\n/rag/chat"];
+    Agent [label="Agent Workbench\n/agent/analyze"];
+    Upload [label="Document Upload\n/documents/upload"];
+    Evals [label="Evaluations\n/evals/*"];
+    Traces [label="Traces\n/traces/*"];
+    Conversations [label="Saved Chats\n/conversations/*"];
+  }
+
+  Gemini [label="Gemini Provider\nchat + embeddings"];
+  Qdrant [label="Qdrant\nVector DB"];
+  Files [label="Local JSON/files\ndata/chats, traces, evals, uploads"];
+  Tools [label="Tool Layer\nsearch/classify/checklist"];
+  Guardrails [label="Guardrails\ninput/output/HITL"];
+
+  User -> UI -> API;
+  API -> Chat;
+  API -> RAG;
+  API -> Agent;
+  API -> Upload;
+  API -> Evals;
+  API -> Traces;
+  API -> Conversations;
+
+  Chat -> Gemini;
+  RAG -> Gemini [label="embedding + answer"];
+  RAG -> Qdrant [label="dense + keyword search"];
+  Agent -> Guardrails;
+  Agent -> Tools;
+  Tools -> RAG;
+  Upload -> Gemini [label="embeddings"];
+  Upload -> Qdrant [label="upsert chunks"];
+  Evals -> RAG;
+  Evals -> Agent;
+  Traces -> Files;
+  Conversations -> Files;
+  API -> Files [label="trace/chat/eval persistence"];
+}

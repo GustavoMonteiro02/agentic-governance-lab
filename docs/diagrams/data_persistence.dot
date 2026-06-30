@@ -1,0 +1,24 @@
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.6"];
+  node [shape=folder, style="filled", fontname="Helvetica", fontsize=12, fillcolor="#fff7e8", color="#b36a00"];
+  edge [fontname="Helvetica", fontsize=10, color="#8f6a3d"];
+
+  App [shape=box, style="rounded,filled", fillcolor="#eef4ff", color="#315a9a", label="FastAPI + UI"];
+  Qdrant [shape=cylinder, fillcolor="#f0fff4", color="#2e7654", label="Qdrant collection\nai_law_documents"];
+  Raw [label="data/raw\ndownloaded sources"];
+  Uploads [label="data/uploads\nuser uploaded files"];
+  UploadedSources [label="data/uploaded_sources.json\nmetadata catalog"];
+  Chats [label="data/chats\nsaved conversations"];
+  Traces [label="data/traces\nrun timelines"];
+  Eval [label="data/eval_results\nmetrics + exports"];
+  Reviews [label="data/reviews.jsonl\nhuman review decisions"];
+
+  App -> Qdrant [label="search/upsert"];
+  App -> Raw [label="downloads"];
+  App -> Uploads [label="save upload"];
+  App -> UploadedSources [label="register metadata"];
+  App -> Chats [label="persist messages"];
+  App -> Traces [label="persist run events"];
+  App -> Eval [label="save eval runs"];
+  App -> Reviews [label="append approval/rejection"];
+}

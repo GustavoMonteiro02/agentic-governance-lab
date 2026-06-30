@@ -1,0 +1,24 @@
+digraph G {
+  graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.45", ranksep="0.5"];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, fillcolor="#f7fbff", color="#2d5f87"];
+  edge [fontname="Helvetica", fontsize=10, color="#4f6375"];
+
+  Q [label="User question\n+ optional metadata filters"];
+  IG [label="Input guardrails\nprompt injection/legal advice check"];
+  E [label="Gemini query embedding\n768-dim vector"];
+  D [label="Qdrant dense search\nsemantic similarity"];
+  K [label="Lexical keyword search\nBM25-like scan over payload text"];
+  F [label="Reciprocal Rank Fusion\nmerge dense + keyword candidates"];
+  R [label="Hybrid reranker\nvector + metadata + LLM relevance"];
+  C [label="Context builder\n[S1], [S2], scores, metadata"];
+  A [label="Gemini answer generation\nONLY with retrieved context"];
+  OG [label="Output guardrails\nsource citation + disclaimer check"];
+  Out [label="UI response\nanswer + sources + scores + trace"];
+
+  Q -> IG -> E;
+  E -> D;
+  Q -> K;
+  D -> F;
+  K -> F;
+  F -> R -> C -> A -> OG -> Out;
+}

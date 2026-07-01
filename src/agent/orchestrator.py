@@ -11,6 +11,7 @@ from src.agent.structured_outputs import (
 )
 from src.agent.tools import AgentToolRegistry, ClassifyAiSystemInput, GenerateChecklistInput, SearchDocumentsInput
 from src.guardrails import GuardrailEngine
+from src.grounding.groundedness import GroundednessChecker
 from src.observability.tracing import TraceLogger
 from src.providers.gemini_provider import GeminiProvider
 from src.schemas import ChatMessage
@@ -54,6 +55,7 @@ class GovernanceAgentOrchestrator:
         self.tools = tools or AgentToolRegistry()
         self.guardrails = guardrails or GuardrailEngine()
         self.trace_logger = trace_logger or TraceLogger()
+        self.groundedness_checker = GroundednessChecker()
         self.graph = self._build_graph_or_none()
 
     def analyze(
@@ -422,8 +424,11 @@ Instructions:
         state["answer"] = answer
         sources = state.get("retrieval", {}).get("sources", [])
         output_guardrails = self.guardrails.check_rag_answer(answer, sources)
+        grounding = self.groundedness_checker.check(answer, sources)
         state["output_guardrails"] = output_guardrails
+        state["grounding"] = grounding
         self.trace_logger.add_event(state["trace_id"], "guardrail_output", output_guardrails)
+        self.trace_logger.add_event(state["trace_id"], "groundedness_check", grounding)
         return state
 
     def _human_review_node(self, state: GovernanceAgentState) -> GovernanceAgentState:
@@ -566,4 +571,5 @@ This is informational AI governance guidance based on indexed documents, not leg
             human_review=review,
             trace_id=state["trace_id"],
             retrieval_strategy=state.get("retrieval", {}).get("retrieval_strategy", {}),
+            grounding=state.get("grounding", {}),
         )

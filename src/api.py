@@ -3,11 +3,17 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from src.agent.orchestrator import GovernanceAgentOrchestrator
+from src.grounding.groundedness import GroundednessChecker
 from src.chat_store import ChatStore
+from src.projects.project_store import ProjectStore
+from src.reviews.review_store import ReviewStore
+from src.reports.report_generator import ReportGenerator
+from src.prompts.prompt_registry import PromptRegistry
+from src.observability.performance import PerformanceAnalytics
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
 from src.guardrails import GuardrailEngine
@@ -37,6 +43,14 @@ from src.schemas import (
     ConversationCreateRequest,
     ConversationMessageRequest,
     ConversationRenameRequest,
+    ProjectCreateRequest,
+    ProjectUpdateRequest,
+    ProjectAnalyzeRequest,
+    ReviewCreateRequest,
+    ReviewTransitionRequest,
+    ReportCreateRequest,
+    PromptCreateRequest,
+    PromptActivateRequest,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -50,6 +64,12 @@ rag_pipeline = RagPipeline()
 guardrails = GuardrailEngine()
 trace_logger = TraceLogger()
 chat_store = ChatStore()
+project_store = ProjectStore()
+review_store = ReviewStore()
+report_generator = ReportGenerator()
+prompt_registry = PromptRegistry()
+groundedness_checker = GroundednessChecker()
+performance_analytics = PerformanceAnalytics(trace_logger)
 agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
 
 if STATIC_DIR.exists():
@@ -71,6 +91,7 @@ def health() -> Dict[str, str]:
         "provider": provider.provider_name,
         "model": provider.model,
         "app": "AI Governance Agent Workbench",
+        "active_prompt_versions": prompt_registry.get_active_versions(),
     }
 
 
@@ -143,9 +164,13 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
             reranker_weight=request.reranker_weight,
         )
         output_guardrails = guardrails.check_rag_answer(result.get("answer", ""), result.get("sources", []))
+        grounding = groundedness_checker.check(result.get("answer", ""), result.get("sources", []))
         trace_logger.add_event(run_id, "retrieval", result.get("retrieval_strategy", {}))
         trace_logger.add_event(run_id, "guardrail_output", output_guardrails)
+        trace_logger.add_event(run_id, "groundedness_check", grounding)
+        trace_logger.add_event(run_id, "prompt_versions", prompt_registry.get_active_versions())
         result["guardrails"] = {"input": input_guardrails, "output": output_guardrails}
+        result["grounding"] = grounding
         result["run_steps"] = build_rag_run_steps(result, input_guardrails, output_guardrails)
         trace_logger.add_event(run_id, "run_steps", {"steps": result["run_steps"]})
         result["trace_id"] = run_id
@@ -154,6 +179,7 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
             status="success",
             output={
                 "source_count": len(result.get("sources", [])),
+                "grounding_support_score": result.get("grounding", {}).get("support_score"),
                 "requires_human_review": input_guardrails.get("requires_human_review") or output_guardrails.get("requires_human_review"),
             },
         )
@@ -437,3 +463,215 @@ def unique_topic_options(sources: List[Dict[str, Any]]) -> List[MetadataOption]:
 
 def humanize(value: str) -> str:
     return value.replace("_", " ").replace("/", " / ").title()
+
+
+# ---------------------------------------------------------------------------
+# Portfolio-grade feature endpoints: project memory, reviews, reports,
+# prompt versioning, performance analytics, streaming, and groundedness.
+# ---------------------------------------------------------------------------
+
+@app.post("/projects")
+def create_project(request: ProjectCreateRequest) -> Dict[str, Any]:
+    return project_store.create_project(request.model_dump())
+
+
+@app.get("/projects")
+def list_projects(limit: int = 100) -> List[Dict[str, Any]]:
+    return project_store.list_projects(limit=limit)
+
+
+@app.get("/projects/{project_id}")
+def get_project(project_id: str) -> Dict[str, Any]:
+    project = project_store.get_project(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project
+
+
+@app.patch("/projects/{project_id}")
+def update_project(project_id: str, request: ProjectUpdateRequest) -> Dict[str, Any]:
+    try:
+        return project_store.update_project(project_id, request.model_dump(exclude_unset=True))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found") from exc
+
+
+@app.delete("/projects/{project_id}")
+def delete_project(project_id: str) -> Dict[str, Any]:
+    deleted = project_store.delete_project(project_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return {"deleted": True, "project_id": project_id}
+
+
+@app.post("/projects/{project_id}/analyze", response_model=AgentRunResponse)
+def analyze_project(project_id: str, request: ProjectAnalyzeRequest) -> AgentRunResponse:
+    project = project_store.get_project(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    system_description = project_store.build_system_description(project)
+    metadata_filters = request.filters.cleaned() if request.filters else {}
+    result = agent.analyze(
+        system_description=system_description,
+        question=request.question or "Assess this saved AI system profile for AI governance, AI Act, GDPR and risk-management obligations.",
+        top_k=request.top_k,
+        candidate_k=request.candidate_k,
+        retrieval_mode=request.retrieval_mode,
+        filters=metadata_filters,
+    )
+    project_store.add_assessment(
+        project_id,
+        {
+            "trace_id": result.trace_id,
+            "assessment": result.assessment.model_dump(),
+            "human_review": result.human_review.model_dump(),
+            "source_count": len(result.sources),
+            "grounding": result.grounding,
+        },
+    )
+    return result
+
+
+@app.post("/reviews")
+def create_review(request: ReviewCreateRequest) -> Dict[str, Any]:
+    review = review_store.create_review(request.model_dump())
+    if review.get("project_id"):
+        project_store.add_review(review["project_id"], review)
+    return review
+
+
+@app.get("/reviews")
+def list_reviews(status: str = "", limit: int = 100) -> List[Dict[str, Any]]:
+    return review_store.list_reviews(status=status or None, limit=limit)
+
+
+@app.get("/reviews/{review_id}")
+def get_review(review_id: str) -> Dict[str, Any]:
+    review = review_store.get_review(review_id)
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+    return review
+
+
+def _transition_review(review_id: str, action: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+    try:
+        review = review_store.transition(review_id, action=action, reviewer=request.reviewer, notes=request.notes or "")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Review not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if review.get("trace_id"):
+        trace_logger.add_event(review["trace_id"], "review_workflow_transition", {"review_id": review_id, "action": action, "status": review.get("status"), "reviewer": request.reviewer})
+    if review.get("project_id"):
+        project_store.add_review(review["project_id"], review)
+    return review
+
+
+@app.post("/reviews/{review_id}/approve")
+def approve_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+    return _transition_review(review_id, "approve", request)
+
+
+@app.post("/reviews/{review_id}/reject")
+def reject_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+    return _transition_review(review_id, "reject", request)
+
+
+@app.post("/reviews/{review_id}/request-changes")
+def request_review_changes(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+    return _transition_review(review_id, "request_changes", request)
+
+
+@app.post("/reviews/{review_id}/finalize")
+def finalize_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+    return _transition_review(review_id, "finalize", request)
+
+
+@app.post("/reports")
+def create_report(request: ReportCreateRequest) -> Dict[str, Any]:
+    payload = dict(request.payload or {})
+    payload.setdefault("project_id", request.project_id)
+    payload.setdefault("trace_id", request.trace_id)
+    payload.setdefault("title", request.title)
+    report = report_generator.create_report(payload, fmt=request.format)
+    if request.project_id:
+        project_store.add_report(request.project_id, report)
+    return report
+
+
+@app.get("/reports")
+def list_reports(limit: int = 100) -> List[Dict[str, Any]]:
+    return report_generator.list_reports(limit=limit)
+
+
+@app.get("/reports/{report_id}/download")
+def download_report(report_id: str) -> Response:
+    try:
+        content, media_type, filename = report_generator.get_report_file(report_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Report not found") from exc
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/prompts")
+def list_prompts() -> List[Dict[str, Any]]:
+    return prompt_registry.list_prompts()
+
+
+@app.get("/prompts/active")
+def active_prompts() -> Dict[str, str]:
+    return prompt_registry.get_active_versions()
+
+
+@app.post("/prompts")
+def create_prompt_version(request: PromptCreateRequest) -> Dict[str, Any]:
+    try:
+        return prompt_registry.create_prompt_version(request.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/prompts/activate")
+def activate_prompt(request: PromptActivateRequest) -> Dict[str, Any]:
+    try:
+        return prompt_registry.set_active(request.name, request.version)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Prompt version not found") from exc
+
+
+@app.get("/performance/summary")
+def performance_summary(limit: int = 200) -> Dict[str, Any]:
+    return performance_analytics.summary(limit=limit)
+
+
+@app.post("/groundedness/check")
+def check_groundedness(payload: Dict[str, Any]) -> Dict[str, Any]:
+    return groundedness_checker.check(payload.get("answer", ""), payload.get("sources", []) or [])
+
+
+@app.post("/rag/chat/stream")
+def rag_chat_stream(request: RagChatRequest) -> StreamingResponse:
+    def events():
+        import json as _json
+        def send(event: str, data: Dict[str, Any]) -> str:
+            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
+        yield send("step", {"label": "Input guardrails", "status": "running"})
+        yield send("step", {"label": "Embedding + Qdrant hybrid search", "status": "running"})
+        result = rag_chat(request)
+        yield send("step", {"label": "Grounded answer generated", "status": "ok", "trace_id": result.trace_id})
+        yield send("final", result.model_dump())
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+@app.post("/agent/analyze/stream")
+def agent_analyze_stream(request: AgentAnalyzeRequest) -> StreamingResponse:
+    def events():
+        import json as _json
+        def send(event: str, data: Dict[str, Any]) -> str:
+            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
+        yield send("step", {"label": "Input guardrails", "status": "running"})
+        yield send("step", {"label": "Classify system + retrieve evidence", "status": "running"})
+        result = agent_analyze(request)
+        yield send("step", {"label": "Structured assessment + human review", "status": "ok", "trace_id": result.trace_id})
+        yield send("final", result.model_dump())
+    return StreamingResponse(events(), media_type="text/event-stream")

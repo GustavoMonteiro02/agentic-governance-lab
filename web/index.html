@@ -34,6 +34,11 @@
           <button class="mode-button" data-mode="upload" type="button">Upload Docs</button>
           <button class="mode-button" data-mode="traces" type="button">Traces</button>
           <button class="mode-button" data-mode="evals" type="button">Evaluations</button>
+          <button class="mode-button" data-mode="projects" type="button">Projects</button>
+          <button class="mode-button" data-mode="reviews" type="button">Reviews</button>
+          <button class="mode-button" data-mode="reports" type="button">Reports</button>
+          <button class="mode-button" data-mode="prompts" type="button">Prompts</button>
+          <button class="mode-button" data-mode="performance" type="button">Performance</button>
         </div>
 
         <div class="conversation-bar">
@@ -106,6 +111,48 @@
           <label class="field checkbox-field"><span>Official source?</span><label class="checkbox-row"><input id="uploadOfficial" type="checkbox" /><span>Official</span></label></label>
           <div class="field"><span>&nbsp;</span><button class="primary" id="uploadButton" type="submit">Upload & index</button></div>
         </form>
+
+
+        <div class="field-grid hidden" id="projectsControls">
+          <label class="field"><span>System name</span><input id="projectName" placeholder="Recruitment Screening Assistant" /></label>
+          <label class="field"><span>Owner/team</span><input id="projectOwner" placeholder="HR / Talent team" /></label>
+          <label class="field wide"><span>Purpose</span><input id="projectPurpose" placeholder="Scores CVs and recommends candidates for interview" /></label>
+          <label class="field wide"><span>Description</span><textarea id="projectDescription" rows="3" placeholder="Describe how the AI system works..."></textarea></label>
+          <label class="field"><span>Users</span><input id="projectUsers" placeholder="Recruiters, hiring managers" /></label>
+          <label class="field"><span>Data categories</span><input id="projectDataCategories" placeholder="CVs, interview notes, personal data" /></label>
+          <label class="field wide"><span>Deployment context</span><input id="projectDeploymentContext" placeholder="EU company, internal HR process, candidate ranking" /></label>
+          <label class="field wide"><span>Risk notes</span><input id="projectRiskNotes" placeholder="Bias, transparency, automated decision-making, GDPR" /></label>
+          <div class="field"><span>Create profile</span><button class="primary" id="createProjectButton" type="button">Create project</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshProjectsButton" type="button">Refresh projects</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="reviewsControls">
+          <div class="field wide"><span>Human review workflow</span><p class="helper-text">Approve, reject, request changes, or finalize governance review items created from agent assessments.</p></div>
+          <div class="field"><span>Create</span><button class="primary" id="createReviewButton" type="button">Create from latest response</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshReviewsButton" type="button">Refresh reviews</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="reportsControls">
+          <div class="field wide"><span>Reports</span><p class="helper-text">Create downloadable Markdown/JSON/CSV reports from the latest agent response or inspect previous reports.</p></div>
+          <div class="field"><span>Format</span><select id="reportFormat"><option value="md">Markdown</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
+          <div class="field"><span>Create</span><button class="primary" id="createReportButton" type="button">Create from latest response</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshReportsButton" type="button">Refresh reports</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="promptsControls">
+          <div class="field wide"><span>Prompt & policy versioning</span><p class="helper-text">Track active prompt/policy versions so traces and evaluations can be compared after prompt changes.</p></div>
+          <label class="field"><span>Name</span><input id="promptName" placeholder="agent_risk_assessment" /></label>
+          <label class="field"><span>Version</span><input id="promptVersion" placeholder="v2" /></label>
+          <label class="field wide"><span>Description</span><input id="promptDescription" placeholder="Improves citation requirements" /></label>
+          <label class="field wide"><span>Prompt/policy text</span><textarea id="promptText" rows="3" placeholder="Prompt or policy instructions..."></textarea></label>
+          <div class="field"><span>Create</span><button class="primary" id="createPromptButton" type="button">Create version</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshPromptsButton" type="button">Refresh prompts</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="performanceControls">
+          <div class="field wide"><span>Performance dashboard</span><p class="helper-text">Aggregates local traces by run type and highlights slow runs. Streaming endpoints are available at /rag/chat/stream and /agent/analyze/stream.</p></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshPerformanceButton" type="button">Refresh performance</button></div>
+        </div>
 
         <div class="field-grid hidden" id="evalControls">
           <div class="field wide">

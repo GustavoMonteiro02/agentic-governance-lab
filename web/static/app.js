@@ -7,6 +7,7 @@ const state = {
   currentConversationId: null,
   conversations: [],
   localMessages: [],
+  latestAssistantPayload: null,
 };
 
 const messagesEl = document.getElementById("messages");
@@ -30,12 +31,28 @@ const ragControlsEl = document.getElementById("ragControls");
 const chatControlsEl = document.getElementById("chatControls");
 const uploadControlsEl = document.getElementById("uploadControls");
 const evalControlsEl = document.getElementById("evalControls");
+const projectsControlsEl = document.getElementById("projectsControls");
+const reviewsControlsEl = document.getElementById("reviewsControls");
+const reportsControlsEl = document.getElementById("reportsControls");
+const promptsControlsEl = document.getElementById("promptsControls");
+const performanceControlsEl = document.getElementById("performanceControls");
 const runEvalsButton = document.getElementById("runEvalsButton");
 const refreshEvalsButton = document.getElementById("refreshEvalsButton");
 const exportEvalJsonButton = document.getElementById("exportEvalJsonButton");
 const exportEvalCsvButton = document.getElementById("exportEvalCsvButton");
 const exportEvalMdButton = document.getElementById("exportEvalMdButton");
 const clearFiltersButton = document.getElementById("clearFiltersButton");
+
+const createProjectButton = document.getElementById("createProjectButton");
+const refreshProjectsButton = document.getElementById("refreshProjectsButton");
+const refreshReviewsButton = document.getElementById("refreshReviewsButton");
+const createReviewButton = document.getElementById("createReviewButton");
+const createReportButton = document.getElementById("createReportButton");
+const refreshReportsButton = document.getElementById("refreshReportsButton");
+const reportFormatEl = document.getElementById("reportFormat");
+const createPromptButton = document.getElementById("createPromptButton");
+const refreshPromptsButton = document.getElementById("refreshPromptsButton");
+const refreshPerformanceButton = document.getElementById("refreshPerformanceButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -66,7 +83,12 @@ function setMode(mode) {
   chatControlsEl.classList.toggle("hidden", mode !== "chat");
   uploadControlsEl.classList.toggle("hidden", mode !== "upload");
   evalControlsEl.classList.toggle("hidden", mode !== "evals");
-  composerEl.classList.toggle("hidden", mode === "upload" || mode === "traces" || mode === "evals");
+  if (projectsControlsEl) projectsControlsEl.classList.toggle("hidden", mode !== "projects");
+  if (reviewsControlsEl) reviewsControlsEl.classList.toggle("hidden", mode !== "reviews");
+  if (reportsControlsEl) reportsControlsEl.classList.toggle("hidden", mode !== "reports");
+  if (promptsControlsEl) promptsControlsEl.classList.toggle("hidden", mode !== "prompts");
+  if (performanceControlsEl) performanceControlsEl.classList.toggle("hidden", mode !== "performance");
+  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance"].includes(mode));
 
   if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
   if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
@@ -74,6 +96,11 @@ function setMode(mode) {
 
   if (mode === "traces") loadTraces();
   else if (mode === "evals") loadEvaluationDashboard();
+  else if (mode === "projects") loadProjects();
+  else if (mode === "reviews") loadReviews();
+  else if (mode === "reports") loadReports();
+  else if (mode === "prompts") loadPrompts();
+  else if (mode === "performance") loadPerformance();
   else renderConversationMessages();
 }
 
@@ -102,6 +129,31 @@ function renderEmptyState() {
       text: "Upload a PDF/HTML/TXT/MD document, add metadata, and index it directly into Qdrant.",
       examples: ["After upload, return to RAG or Agent mode and filter by source_type=user_upload."],
     },
+    projects: {
+      title: "Project memory",
+      text: "Create persistent AI-system profiles. The agent can analyse the same business object repeatedly instead of treating each chat as isolated.",
+      examples: ["Create a Recruitment Screening Assistant profile.", "Click Analyze project to run the agent against the saved profile."],
+    },
+    reviews: {
+      title: "Human review workflow",
+      text: "Review items move through pending_review, approved, rejected, needs_changes and finalized states.",
+      examples: ["Approve or request changes on high-risk assessments.", "Open the linked trace to audit the agent run."],
+    },
+    reports: {
+      title: "Report generation",
+      text: "Generate downloadable governance reports from the latest agent/RAG answer or inspect saved reports.",
+      examples: ["Run an agent assessment first.", "Create a Markdown report and download it."],
+    },
+    prompts: {
+      title: "Prompt & policy versioning",
+      text: "Track prompt versions used by the system so eval results can be compared after prompt changes.",
+      examples: ["Create agent_risk_assessment v2.", "Activate a version and rerun evaluations."],
+    },
+    performance: {
+      title: "Performance dashboard",
+      text: "Aggregate traces by run type and inspect latency/cost trade-offs. Streaming endpoints are available in the API.",
+      examples: ["Refresh performance after running RAG and Agent queries.", "Open slowest traces to debug latency."],
+    },
     evals: {
       title: "Evaluation dashboard",
       text: "Run the project evaluation suite from the UI, inspect pass/fail checks, latency, expected sources and answer previews, then export the run.",
@@ -121,6 +173,11 @@ function renderEmptyState() {
 function clearMessages() {
   if (state.mode === "traces") return loadTraces();
   if (state.mode === "evals") return loadEvaluationDashboard();
+  if (state.mode === "projects") return loadProjects();
+  if (state.mode === "reviews") return loadReviews();
+  if (state.mode === "reports") return loadReports();
+  if (state.mode === "prompts") return loadPrompts();
+  if (state.mode === "performance") return loadPerformance();
   messagesEl.innerHTML = "";
   renderEmptyState();
 }
@@ -230,6 +287,7 @@ function appendMessage({ role, content, meta = "", mode = null, sources = [], ap
   if (retrievalStrategy) detailParts.push(renderStrategy(retrievalStrategy));
   if (guardrails) detailParts.push(renderGuardrails(guardrails));
   if (humanReview) detailParts.push(renderHumanReview(humanReview));
+  if (arguments[0].grounding) detailParts.push(renderGrounding(arguments[0].grounding));
   if (toolCalls.length) detailParts.push(renderToolCalls(toolCalls));
   const activeFilters = Object.entries(appliedFilters || {}).filter(([, value]) => value !== null && value !== "");
   if (activeFilters.length) {
@@ -245,7 +303,8 @@ function appendMessage({ role, content, meta = "", mode = null, sources = [], ap
   messagesEl.appendChild(node);
   messagesEl.scrollTop = messagesEl.scrollHeight;
 
-  const savedMessage = { role, content, meta, mode: mode || meta || state.mode, sources, applied_filters: appliedFilters, retrieval_strategy: retrievalStrategy, guardrails, human_review: humanReview, tool_calls: toolCalls, run_steps: runSteps, trace_id: traceId, is_error: isError };
+  const savedMessage = { role, content, meta, mode: mode || meta || state.mode, sources, applied_filters: appliedFilters, retrieval_strategy: retrievalStrategy, guardrails, human_review: humanReview, tool_calls: toolCalls, run_steps: runSteps, trace_id: traceId, grounding: arguments[0].grounding || null, assessment: arguments[0].assessment || null, is_error: isError };
+  if (role === "assistant" && !isError) state.latestAssistantPayload = savedMessage;
   if (persist) {
     state.localMessages.push(savedMessage);
     persistMessage(savedMessage);
@@ -328,6 +387,11 @@ function renderGuardrails(guardrails) {
 function renderHumanReview(review) {
   const reasons = review.reasons || [];
   return `<strong>Human-in-the-loop</strong><div class="filter-tags"><span>${review.required ? "Required" : "Not required"}</span><span>${escapeHtml(review.status || "n/a")}</span>${reasons.map((reason) => `<span>${escapeHtml(reason)}</span>`).join("")}</div>`;
+}
+
+function renderGrounding(grounding) {
+  const warnings = grounding.warnings || [];
+  return `<strong>Groundedness</strong><div class="filter-tags"><span>support: ${escapeHtml(String(grounding.support_score ?? "n/a"))}</span><span>cited claims: ${escapeHtml(String(grounding.cited_claims ?? "n/a"))}/${escapeHtml(String(grounding.total_claims ?? "n/a"))}</span><span>${escapeHtml(grounding.status || "n/a")}</span>${warnings.map((warning) => `<span>${escapeHtml(warning)}</span>`).join("")}</div>`;
 }
 
 function renderToolCalls(toolCalls) {
@@ -441,7 +505,7 @@ async function sendRagQuestion(question) {
   const response = await fetch("/rag/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(commonRagPayload(question)) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  appendMessage({ role: "assistant", content: data.answer, meta: `${data.sources.length} source(s)`, mode: "rag", sources: data.sources, appliedFilters: data.applied_filters, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, runSteps: data.run_steps, traceId: data.trace_id });
+  appendMessage({ role: "assistant", content: data.answer, meta: `${data.sources.length} source(s)`, mode: "rag", sources: data.sources, appliedFilters: data.applied_filters, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, runSteps: data.run_steps, traceId: data.trace_id, grounding: data.grounding, assessment: data.assessment });
 }
 
 async function sendAgentAnalysis(question) {
@@ -451,7 +515,7 @@ async function sendAgentAnalysis(question) {
   const response = await fetch("/agent/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${data.assessment.confidence}`, mode: "agent", sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps, traceId: data.trace_id });
+  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${data.assessment.confidence}`, mode: "agent", sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps, traceId: data.trace_id, grounding: data.grounding, assessment: data.assessment });
 }
 
 async function sendNormalChat(question) {
@@ -676,6 +740,232 @@ function renderTraceStep(step) {
     </div>`;
 }
 
+
+
+async function loadProjects() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading projects...</strong></div>`;
+  try {
+    const response = await fetch("/projects?limit=100");
+    const projects = await response.json();
+    if (!response.ok) throw new Error(projects.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = projects.length ? `
+      <div class="empty-state"><strong>Project memory</strong><p>Saved AI-system profiles turn the app from chat into agentic case management.</p></div>
+      <div class="trace-grid">${projects.map(renderProjectCard).join("")}</div>` : `<div class="empty-state"><strong>No projects yet.</strong><p>Create an AI-system profile above.</p></div>`;
+    bindProjectButtons();
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading projects</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+function renderProjectCard(project) {
+  return `
+    <article class="trace-card">
+      <div class="trace-card-head"><strong>${escapeHtml(project.name || "Untitled")}</strong><span>${escapeHtml(project.status || "draft")}</span></div>
+      <p>${escapeHtml(project.preview || "No description")}</p>
+      <div class="filter-tags"><span>${escapeHtml(String(project.assessment_count || 0))} assessment(s)</span><span>${escapeHtml(String(project.review_count || 0))} review(s)</span><span>${escapeHtml(String(project.report_count || 0))} report(s)</span></div>
+      <button class="secondary analyze-project-button" data-project-id="${escapeHtml(project.project_id)}" type="button">Analyze project</button>
+      <button class="secondary open-project-button" data-project-id="${escapeHtml(project.project_id)}" type="button">Open JSON</button>
+    </article>`;
+}
+
+function bindProjectButtons() {
+  document.querySelectorAll(".analyze-project-button").forEach((button) => button.addEventListener("click", () => analyzeProject(button.dataset.projectId)));
+  document.querySelectorAll(".open-project-button").forEach((button) => button.addEventListener("click", () => openProject(button.dataset.projectId)));
+}
+
+async function createProjectFromForm() {
+  const body = {
+    name: document.getElementById("projectName").value || "Untitled AI system",
+    owner: document.getElementById("projectOwner").value,
+    purpose: document.getElementById("projectPurpose").value,
+    description: document.getElementById("projectDescription").value,
+    users: document.getElementById("projectUsers").value,
+    data_categories: document.getElementById("projectDataCategories").value,
+    deployment_context: document.getElementById("projectDeploymentContext").value,
+    risk_notes: document.getElementById("projectRiskNotes").value,
+  };
+  const response = await fetch("/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadProjects();
+}
+
+async function openProject(projectId) {
+  const response = await fetch(`/projects/${encodeURIComponent(projectId)}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  messagesEl.innerHTML = `<div class="trace-detail"><button class="secondary" onclick="loadProjects()" type="button">← Back to projects</button><h2>${escapeHtml(data.name)}</h2><details open><summary>Project JSON</summary><pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre></details></div>`;
+}
+
+async function analyzeProject(projectId) {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Analyzing saved project...</strong><p>The agent will use the stored AI-system profile as memory.</p></div>`;
+  const response = await fetch(`/projects/${encodeURIComponent(projectId)}/analyze`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ top_k: Number(topKEl.value), candidate_k: Number(candidateKEl.value), retrieval_mode: retrievalModeEl.value }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  messagesEl.innerHTML = "";
+  appendMessage({ role: "assistant", content: data.answer, meta: `project analysis · risk: ${data.assessment.risk_level}`, mode: "projects", sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps, traceId: data.trace_id, grounding: data.grounding, assessment: data.assessment });
+}
+
+
+
+async function createReviewFromLatest() {
+  if (!state.latestAssistantPayload) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>No latest answer available</strong><p>Run an Agent analysis first.</p></div>`;
+    return;
+  }
+  const assessment = state.latestAssistantPayload.assessment || {};
+  const humanReview = state.latestAssistantPayload.human_review || {};
+  const body = {
+    trace_id: state.latestAssistantPayload.trace_id,
+    title: `Review: ${assessment.risk_level || "AI governance assessment"}`,
+    risk_level: assessment.risk_level || "unknown",
+    confidence: assessment.confidence ?? null,
+    reviewer: humanReview.recommended_reviewer || "AI governance / legal / compliance reviewer",
+    notes: (humanReview.reasons || []).join("; "),
+    payload: state.latestAssistantPayload,
+  };
+  const response = await fetch("/reviews", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadReviews();
+}
+
+async function loadReviews() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading reviews...</strong></div>`;
+  try {
+    const response = await fetch("/reviews?limit=100");
+    const reviews = await response.json();
+    if (!response.ok) throw new Error(reviews.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = reviews.length ? `<div class="trace-grid">${reviews.map(renderReviewCard).join("")}</div>` : `<div class="empty-state"><strong>No review items yet.</strong><p>Create one from an agent response or via the API.</p></div>`;
+    bindReviewButtons();
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading reviews</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+function renderReviewCard(review) {
+  return `
+    <article class="trace-card ${escapeHtml(review.status || "")}">
+      <div class="trace-card-head"><strong>${escapeHtml(review.title || "Review")}</strong><span>${escapeHtml(review.status || "pending")}</span></div>
+      <p>Risk: ${escapeHtml(review.risk_level || "unknown")} · Confidence: ${escapeHtml(String(review.confidence ?? "n/a"))}</p>
+      <p>${escapeHtml(review.notes_preview || "")}</p>
+      <div class="filter-tags"><span>project: ${escapeHtml(review.project_id || "n/a")}</span><span>trace: ${escapeHtml(review.trace_id || "n/a")}</span></div>
+      <button class="secondary review-action-button" data-action="approve" data-review-id="${escapeHtml(review.review_id)}" type="button">Approve</button>
+      <button class="secondary review-action-button" data-action="request-changes" data-review-id="${escapeHtml(review.review_id)}" type="button">Request changes</button>
+      <button class="secondary danger-button review-action-button" data-action="reject" data-review-id="${escapeHtml(review.review_id)}" type="button">Reject</button>
+    </article>`;
+}
+
+function bindReviewButtons() {
+  document.querySelectorAll(".review-action-button").forEach((button) => button.addEventListener("click", () => transitionReview(button.dataset.reviewId, button.dataset.action)));
+}
+
+async function transitionReview(reviewId, action) {
+  const notes = window.prompt("Reviewer notes", "Reviewed in UI") || "";
+  const response = await fetch(`/reviews/${encodeURIComponent(reviewId)}/${encodeURIComponent(action)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewer: "ui_reviewer", notes }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadReviews();
+}
+
+async function loadReports() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading reports...</strong></div>`;
+  try {
+    const response = await fetch("/reports?limit=100");
+    const reports = await response.json();
+    if (!response.ok) throw new Error(reports.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = reports.length ? `<div class="trace-grid">${reports.map(renderReportCard).join("")}</div>` : `<div class="empty-state"><strong>No reports yet.</strong><p>Run an agent analysis, then click Create from latest response.</p></div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading reports</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+function renderReportCard(report) {
+  return `
+    <article class="trace-card">
+      <div class="trace-card-head"><strong>${escapeHtml(report.title || "Report")}</strong><span>${escapeHtml(report.format || "")}</span></div>
+      <p>${escapeHtml(report.filename || "")}</p>
+      <div class="filter-tags"><span>project: ${escapeHtml(report.project_id || "n/a")}</span><span>trace: ${escapeHtml(report.trace_id || "n/a")}</span></div>
+      <a class="secondary link-button" href="/reports/${encodeURIComponent(report.report_id)}/download">Download</a>
+    </article>`;
+}
+
+async function createReportFromLatest() {
+  if (!state.latestAssistantPayload) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>No latest answer available</strong><p>Run an Agent or RAG query first.</p></div>`;
+    return;
+  }
+  const payload = {
+    title: "AI Governance Assessment Report",
+    format: reportFormatEl.value,
+    trace_id: state.latestAssistantPayload.trace_id,
+    payload: {
+      title: "AI Governance Assessment Report",
+      trace_id: state.latestAssistantPayload.trace_id,
+      answer: state.latestAssistantPayload.content,
+      sources: state.latestAssistantPayload.sources || [],
+      tool_calls: state.latestAssistantPayload.tool_calls || [],
+      human_review: state.latestAssistantPayload.human_review || {},
+      grounding: state.latestAssistantPayload.grounding || {},
+      assessment: state.latestAssistantPayload.assessment || { system_summary: state.latestAssistantPayload.content, risk_level: "see answer", confidence: "see answer" },
+    },
+  };
+  const response = await fetch("/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadReports();
+}
+
+async function loadPrompts() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading prompts...</strong></div>`;
+  try {
+    const response = await fetch("/prompts");
+    const prompts = await response.json();
+    if (!response.ok) throw new Error(prompts.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = `<div class="trace-grid">${prompts.map(renderPromptCard).join("")}</div>`;
+    document.querySelectorAll(".activate-prompt-button").forEach((button) => button.addEventListener("click", () => activatePrompt(button.dataset.name, button.dataset.version)));
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading prompts</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+function renderPromptCard(prompt) {
+  return `
+    <article class="trace-card ${prompt.status === "active" ? "success" : ""}">
+      <div class="trace-card-head"><strong>${escapeHtml(prompt.name)} ${escapeHtml(prompt.version)}</strong><span>${escapeHtml(prompt.status)}</span></div>
+      <p>${escapeHtml(prompt.description || "")}</p>
+      <details><summary>Prompt/policy text</summary><pre>${escapeHtml(prompt.text || "")}</pre></details>
+      <button class="secondary activate-prompt-button" data-name="${escapeHtml(prompt.name)}" data-version="${escapeHtml(prompt.version)}" type="button">Activate</button>
+    </article>`;
+}
+
+async function createPromptFromForm() {
+  const body = { name: document.getElementById("promptName").value, version: document.getElementById("promptVersion").value, description: document.getElementById("promptDescription").value, text: document.getElementById("promptText").value, status: "draft" };
+  const response = await fetch("/prompts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadPrompts();
+}
+
+async function activatePrompt(name, version) {
+  const response = await fetch("/prompts/activate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, version }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadPrompts();
+}
+
+async function loadPerformance() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading performance...</strong></div>`;
+  try {
+    const response = await fetch("/performance/summary?limit=200");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    const byType = Object.entries(data.by_type || {}).map(([type, item]) => `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(String(item.count))}</td><td>${escapeHtml(String(item.avg_duration_ms))}ms</td><td>${escapeHtml(String(item.max_duration_ms))}ms</td></tr>`).join("");
+    const slowest = (data.slowest_runs || []).map((trace) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(trace.type_label || trace.run_type)}</strong><span>${escapeHtml(String(trace.duration_ms))}ms</span></div><p>${escapeHtml(trace.input_preview || "")}</p><button class="secondary open-trace-button" data-run-id="${escapeHtml(trace.run_id)}" type="button">Open trace</button></article>`).join("");
+    messagesEl.innerHTML = `
+      <div class="eval-detail"><h2>Performance summary</h2><div class="metric-grid"><span class="metric"><strong>${escapeHtml(String(data.completed_count))}</strong><small>completed traces</small></span><span class="metric"><strong>${escapeHtml(String(data.avg_duration_ms))}ms</strong><small>average latency</small></span></div><p>${escapeHtml(data.note || "")}</p></div>
+      <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Run type</th><th>Count</th><th>Avg latency</th><th>Max latency</th></tr></thead><tbody>${byType}</tbody></table></div>
+      <h3>Slowest runs</h3><div class="trace-grid">${slowest}</div>`;
+    bindTraceButtons();
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading performance</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
 composerEl.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.isLoading) return;
@@ -753,6 +1043,16 @@ uploadControlsEl.addEventListener("submit", async (event) => {
 
 if (clearFiltersButton) clearFiltersButton.addEventListener("click", () => { clearAllFilters(); });
 filters.source_id.addEventListener("change", () => { if (filters.source_id.value.trim()) clearMetadataFiltersExceptSource(); });
+
+if (createProjectButton) createProjectButton.addEventListener("click", () => createProjectFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Project error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshProjectsButton) refreshProjectsButton.addEventListener("click", loadProjects);
+if (createReviewButton) createReviewButton.addEventListener("click", () => createReviewFromLatest().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Review error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshReviewsButton) refreshReviewsButton.addEventListener("click", loadReviews);
+if (createReportButton) createReportButton.addEventListener("click", () => createReportFromLatest().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Report error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshReportsButton) refreshReportsButton.addEventListener("click", loadReports);
+if (createPromptButton) createPromptButton.addEventListener("click", () => createPromptFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Prompt error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshPromptsButton) refreshPromptsButton.addEventListener("click", loadPrompts);
+if (refreshPerformanceButton) refreshPerformanceButton.addEventListener("click", loadPerformance);
 
 if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
 if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);

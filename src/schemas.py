@@ -87,6 +87,7 @@ class RagSource(BaseModel):
 
 class RagChatResponse(BaseModel):
     answer: str
+    grounding: Dict[str, Any] = Field(default_factory=dict)
     sources: List[RagSource]
     run_steps: List[Dict[str, Any]] = Field(default_factory=list)
     applied_filters: Dict[str, Any] = Field(default_factory=dict)
@@ -207,3 +208,72 @@ class EvaluationRunSummary(BaseModel):
     completed_at: Optional[float] = None
     duration_ms: Optional[int] = None
     summary: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ProjectCreateRequest(BaseModel):
+    name: str = Field(min_length=1)
+    purpose: Optional[str] = None
+    description: Optional[str] = None
+    owner: Optional[str] = None
+    users: Optional[str] = None
+    data_categories: Optional[str] = None
+    deployment_context: Optional[str] = None
+    risk_notes: Optional[str] = None
+    status: str = "draft"
+
+
+class ProjectUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    purpose: Optional[str] = None
+    description: Optional[str] = None
+    owner: Optional[str] = None
+    users: Optional[str] = None
+    data_categories: Optional[str] = None
+    deployment_context: Optional[str] = None
+    risk_notes: Optional[str] = None
+    status: Optional[str] = None
+
+
+class ProjectAnalyzeRequest(BaseModel):
+    question: Optional[str] = None
+    top_k: int = Field(default=5, ge=1, le=10)
+    candidate_k: int = Field(default=25, ge=1, le=80)
+    retrieval_mode: RetrievalMode = "hybrid"
+    filters: Optional[RagFilters] = None
+
+
+class ReviewCreateRequest(BaseModel):
+    project_id: Optional[str] = None
+    trace_id: Optional[str] = None
+    title: str = "AI governance review"
+    risk_level: str = "unknown"
+    confidence: Optional[float] = None
+    reviewer: str = "AI governance / legal / compliance reviewer"
+    notes: Optional[str] = None
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ReviewTransitionRequest(BaseModel):
+    reviewer: str = "human_reviewer"
+    notes: Optional[str] = None
+
+
+class ReportCreateRequest(BaseModel):
+    project_id: Optional[str] = None
+    trace_id: Optional[str] = None
+    title: str = "AI Governance Assessment Report"
+    format: Literal["md", "json", "csv"] = "md"
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PromptCreateRequest(BaseModel):
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    description: Optional[str] = None
+    text: str = ""
+    status: str = "draft"
+
+
+class PromptActivateRequest(BaseModel):
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)

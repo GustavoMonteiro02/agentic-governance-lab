@@ -52,3 +52,4 @@ class AgentRunResponse(BaseModel):
     human_review: HumanReviewDecision
     trace_id: str
     retrieval_strategy: Dict[str, Any] = Field(default_factory=dict)
+    grounding: Dict[str, Any] = Field(default_factory=dict)

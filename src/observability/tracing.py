@@ -182,6 +182,12 @@ class TraceLogger:
             return f"required={payload.get('required')} · status={payload.get('status')}"
         if name == "human_review_submitted":
             return f"approved={payload.get('approved')} · reviewer={payload.get('reviewer')}"
+        if name == "review_workflow_transition":
+            return f"review={payload.get('review_id')} · action={payload.get('action')} · status={payload.get('status')}"
+        if name == "groundedness_check":
+            return f"support_score={payload.get('support_score')} · cited={payload.get('cited_claims')}/{payload.get('total_claims')} · warnings={len(payload.get('warnings', []) or [])}"
+        if name == "prompt_versions":
+            return ", ".join(f"{k}:{v}" for k, v in payload.items())
         return self._preview(payload)
 
     def _event_label(self, name: str) -> str:
@@ -196,6 +202,9 @@ class TraceLogger:
             "final_assessment": "Final assessment",
             "human_review_decision": "Human review decision",
             "human_review_submitted": "Human review submitted",
+            "review_workflow_transition": "Review workflow transition",
+            "groundedness_check": "Groundedness check",
+            "prompt_versions": "Prompt/policy versions",
         }
         return labels.get(name, name.replace("_", " ").title())
 
@@ -230,7 +239,7 @@ class TraceLogger:
         return " · ".join(parts) or self._preview(output)
 
     def _key_metrics(self, output: Dict[str, Any]) -> Dict[str, Any]:
-        keys = ["source_count", "risk_level", "confidence", "requires_human_review"]
+        keys = ["source_count", "risk_level", "confidence", "requires_human_review", "grounding_support_score"]
         return {key: output.get(key) for key in keys if key in output}
 
     def _preview(self, value: Any, limit: int = 240) -> str:

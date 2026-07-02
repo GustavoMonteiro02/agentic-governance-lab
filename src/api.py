@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -14,6 +14,11 @@ from src.reviews.review_store import ReviewStore
 from src.reports.report_generator import ReportGenerator
 from src.prompts.prompt_registry import PromptRegistry
 from src.observability.performance import PerformanceAnalytics
+from src.audit.audit_logger import AuditLogger
+from src.security.auth import UserContext, permission_dependency, roles_overview, auth_enabled
+from src.ingestion.background_jobs import job_store, run_ingestion_job, save_upload_for_job
+from src.multi_agent.review_orchestrator import MultiAgentReviewOrchestrator
+from src.retrieval.metrics import retrieval_metrics
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
 from src.guardrails import GuardrailEngine
@@ -70,7 +75,9 @@ report_generator = ReportGenerator()
 prompt_registry = PromptRegistry()
 groundedness_checker = GroundednessChecker()
 performance_analytics = PerformanceAnalytics(trace_logger)
+audit_logger = AuditLogger()
 agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
+multi_agent = MultiAgentReviewOrchestrator(base_agent=agent)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -92,6 +99,7 @@ def health() -> Dict[str, str]:
         "model": provider.model,
         "app": "AI Governance Agent Workbench",
         "active_prompt_versions": prompt_registry.get_active_versions(),
+        "auth_enabled": str(auth_enabled()).lower(),
     }
 
 
@@ -243,6 +251,7 @@ async def upload_document(
             official=official,
         )
         trace_logger.end_run(run_id, status="success", output=result)
+        audit_logger.log("document_uploaded", resource_type="document", resource_id=result.get("source_id"), details={"title": title, "chunks_indexed": result.get("chunks_indexed")})
         return DocumentUploadResponse(**result)
     except Exception as exc:
         trace_logger.end_run(run_id, status="error", error=str(exc))
@@ -338,6 +347,7 @@ def eval_run(request: EvaluationRunRequest) -> Dict[str, Any]:
             status="success",
             output={"eval_run_id": result.get("run_id"), "summary": result.get("summary", {})},
         )
+        audit_logger.log("evaluation_run_completed", resource_type="evaluation", resource_id=result.get("run_id"), details={"summary": result.get("summary", {})})
         return result
     except Exception as exc:
         trace_logger.end_run(run_id, status="error", error=str(exc))
@@ -389,6 +399,154 @@ def review_decision(request: ReviewDecisionRequest) -> ReviewDecisionResponse:
         status="approved" if request.approved else "rejected_or_needs_changes",
     )
 
+
+
+# ---------------------------------------------------------------------------
+# Next-level portfolio features: auth, audit, background ingestion jobs,
+# retrieval metrics, multi-agent review mode and deployment/ops support.
+# ---------------------------------------------------------------------------
+
+@app.get("/auth/roles")
+def auth_roles() -> Dict[str, Any]:
+    return {"auth_enabled": auth_enabled(), "roles": roles_overview()}
+
+
+@app.get("/audit/events")
+def audit_events(limit: int = 100, action: str = "", resource_type: str = "", user: UserContext = Depends(permission_dependency("view_audit"))) -> List[Dict[str, Any]]:
+    return audit_logger.list_events(limit=limit, action=action or None, resource_type=resource_type or None)
+
+
+@app.get("/audit/summary")
+def audit_summary(user: UserContext = Depends(permission_dependency("view_audit"))) -> Dict[str, Any]:
+    return audit_logger.summary()
+
+
+@app.post("/documents/upload-job")
+async def upload_document_job(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str = Form("policy"),
+    document_type: str = Form("uploaded_document"),
+    source_type: str = Form("user_upload"),
+    jurisdiction: str = Form("Unknown"),
+    jurisdiction_code: str = Form("CUSTOM"),
+    region: str = Form("custom"),
+    publisher: str = Form("User uploaded"),
+    year: int = Form(2026),
+    language: str = Form("en"),
+    legal_status: str = Form("reference"),
+    topics: str = Form("custom"),
+    official: bool = Form(False),
+    user: UserContext = Depends(permission_dependency("manage_ingestion")),
+) -> Dict[str, Any]:
+    file_path = save_upload_for_job(file.file, file.filename or "uploaded_document.txt")
+    payload = {
+        "file_path": str(file_path),
+        "filename": file.filename or file_path.name,
+        "title": title,
+        "category": category,
+        "document_type": document_type,
+        "source_type": source_type,
+        "jurisdiction": jurisdiction,
+        "jurisdiction_code": jurisdiction_code,
+        "region": region,
+        "publisher": publisher,
+        "year": year,
+        "language": language,
+        "legal_status": legal_status,
+        "topics": [item.strip() for item in topics.split(",") if item.strip()],
+        "official": official,
+    }
+    job = job_store.create_job(payload)
+    audit_logger.log("ingestion_job_created", actor=user.username, role=user.role, resource_type="ingestion_job", resource_id=job["job_id"], details={"title": title, "filename": payload["filename"]})
+    background_tasks.add_task(run_ingestion_job, job["job_id"])
+    return job
+
+
+@app.get("/ingestion/jobs")
+def list_ingestion_jobs(limit: int = 50, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return job_store.list_jobs(limit=limit)
+
+
+@app.get("/ingestion/jobs/{job_id}")
+def get_ingestion_job(job_id: str, user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    job = job_store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Ingestion job not found")
+    return job
+
+
+@app.post("/retrieval/inspect")
+def inspect_retrieval(request: RagChatRequest, user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    filters = request.filters.cleaned() if request.filters else {}
+    retrieval = rag_pipeline.retrieve(
+        question=request.question,
+        top_k=request.top_k,
+        metadata_filters=filters,
+        candidate_k=request.candidate_k,
+        retrieval_mode=request.retrieval_mode,
+        use_reranker=request.use_reranker,
+        vector_weight=request.vector_weight,
+        metadata_weight=request.metadata_weight,
+        reranker_weight=request.reranker_weight,
+    )
+    return {
+        "question": request.question,
+        "sources": retrieval.get("sources", []),
+        "applied_filters": retrieval.get("applied_filters", {}),
+        "retrieval_strategy": retrieval.get("retrieval_strategy", {}),
+        "diagnostics": {
+            "source_count": len(retrieval.get("sources", [])),
+            "dense_candidates": (retrieval.get("retrieval_strategy", {}).get("first_stage", {}) or {}).get("dense_candidate_count", 0),
+            "keyword_candidates": (retrieval.get("retrieval_strategy", {}).get("first_stage", {}) or {}).get("keyword_candidate_count", 0),
+            "fusion": (retrieval.get("retrieval_strategy", {}).get("first_stage", {}) or {}).get("fusion"),
+        },
+    }
+
+
+@app.post("/retrieval/metrics")
+def retrieval_metrics_endpoint(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    sources = payload.get("sources", []) or []
+    expected = payload.get("expected_source_ids", []) or []
+    k = int(payload.get("k", 5))
+    return retrieval_metrics(sources, expected, k=k)
+
+
+@app.post("/multi-agent/review")
+def multi_agent_review(request: AgentAnalyzeRequest, user: UserContext = Depends(permission_dependency("run_multi_agent"))) -> Dict[str, Any]:
+    filters = request.filters.cleaned() if request.filters else {}
+    run_id = trace_logger.start_run("multi_agent_review", {"question": request.question, "system_description_preview": request.system_description[:500]})
+    try:
+        result = multi_agent.review(
+            system_description=request.system_description,
+            question=request.question,
+            top_k=min(request.top_k, 5),
+            candidate_k=request.candidate_k,
+            retrieval_mode=request.retrieval_mode,
+            filters=filters,
+        )
+        trace_logger.add_event(run_id, "multi_agent_specialists", {"count": len(result.get("specialist_results", []))})
+        trace_logger.end_run(run_id, status="success", output={"final_risk_level": result.get("final_risk_level"), "source_count": len(result.get("sources", []))})
+        result["trace_id"] = run_id
+        audit_logger.log("multi_agent_review_completed", actor=user.username, role=user.role, resource_type="multi_agent_review", resource_id=result.get("review_id"), details={"risk": result.get("final_risk_level"), "trace_id": run_id})
+        return result
+    except Exception as exc:
+        trace_logger.end_run(run_id, status="error", error=str(exc))
+        audit_logger.log("multi_agent_review_failed", actor=user.username, role=user.role, resource_type="multi_agent_review", status="error", details={"error": str(exc)})
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/deployment/readiness")
+def deployment_readiness() -> Dict[str, Any]:
+    checks: Dict[str, Any] = {"api": "ok", "qdrant": "unknown", "rag_chunks": 0, "auth_enabled": auth_enabled()}
+    try:
+        checks["rag_chunks"] = rag_pipeline.store.count_chunks()
+        checks["qdrant"] = "ok"
+    except Exception as exc:
+        checks["qdrant"] = f"error: {exc}"
+    checks["ready"] = checks["api"] == "ok" and checks["qdrant"] == "ok"
+    return checks
 
 
 def build_rag_run_steps(result: Dict[str, Any], input_guardrails: Dict[str, Any], output_guardrails: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -472,7 +630,9 @@ def humanize(value: str) -> str:
 
 @app.post("/projects")
 def create_project(request: ProjectCreateRequest) -> Dict[str, Any]:
-    return project_store.create_project(request.model_dump())
+    project = project_store.create_project(request.model_dump())
+    audit_logger.log("project_created", resource_type="project", resource_id=project.get("project_id"), details={"name": project.get("name")})
+    return project
 
 
 @app.get("/projects")
@@ -537,6 +697,7 @@ def create_review(request: ReviewCreateRequest) -> Dict[str, Any]:
     review = review_store.create_review(request.model_dump())
     if review.get("project_id"):
         project_store.add_review(review["project_id"], review)
+    audit_logger.log("review_created", resource_type="review", resource_id=review.get("review_id"), details={"status": review.get("status"), "risk_level": review.get("risk_level")})
     return review
 
 
@@ -564,6 +725,7 @@ def _transition_review(review_id: str, action: str, request: ReviewTransitionReq
         trace_logger.add_event(review["trace_id"], "review_workflow_transition", {"review_id": review_id, "action": action, "status": review.get("status"), "reviewer": request.reviewer})
     if review.get("project_id"):
         project_store.add_review(review["project_id"], review)
+    audit_logger.log("review_transition", actor=request.reviewer, resource_type="review", resource_id=review_id, details={"action": action, "status": review.get("status")})
     return review
 
 
@@ -596,6 +758,7 @@ def create_report(request: ReportCreateRequest) -> Dict[str, Any]:
     report = report_generator.create_report(payload, fmt=request.format)
     if request.project_id:
         project_store.add_report(request.project_id, report)
+    audit_logger.log("report_created", resource_type="report", resource_id=report.get("report_id"), details={"format": request.format, "title": request.title})
     return report
 
 
@@ -626,7 +789,9 @@ def active_prompts() -> Dict[str, str]:
 @app.post("/prompts")
 def create_prompt_version(request: PromptCreateRequest) -> Dict[str, Any]:
     try:
-        return prompt_registry.create_prompt_version(request.model_dump())
+        prompt = prompt_registry.create_prompt_version(request.model_dump())
+        audit_logger.log("prompt_version_created", resource_type="prompt", resource_id=f"{request.name}:{request.version}", details={"name": request.name, "version": request.version})
+        return prompt
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -634,7 +799,9 @@ def create_prompt_version(request: PromptCreateRequest) -> Dict[str, Any]:
 @app.post("/prompts/activate")
 def activate_prompt(request: PromptActivateRequest) -> Dict[str, Any]:
     try:
-        return prompt_registry.set_active(request.name, request.version)
+        result = prompt_registry.set_active(request.name, request.version)
+        audit_logger.log("prompt_version_activated", resource_type="prompt", resource_id=f"{request.name}:{request.version}", details={"name": request.name, "version": request.version})
+        return result
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Prompt version not found") from exc
 

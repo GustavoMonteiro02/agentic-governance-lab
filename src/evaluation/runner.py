@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from src.agent.orchestrator import GovernanceAgentOrchestrator
 from src.rag.pipeline import RagPipeline
+from src.retrieval.metrics import retrieval_metrics
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -97,6 +98,7 @@ def evaluate_case(
                 "question": case.get("question", ""),
                 "retrieval_strategy": result.get("retrieval_strategy", {}),
                 "guardrails": result.get("guardrails", {}),
+                "retrieval_metrics": retrieval_metrics(sources, case.get("expected_source_ids", []), k=5),
             }
             return build_case_result(case, passed, checks, sources, answer, started_at, extra)
 
@@ -124,6 +126,7 @@ def evaluate_case(
             "confidence": safe_float(response.assessment.confidence),
             "human_review_required": bool(response.human_review.required),
             "trace_id": response.trace_id,
+            "retrieval_metrics": retrieval_metrics(sources, case.get("expected_source_ids", []), k=5),
         }
         return build_case_result(case, passed, checks, sources, answer, started_at, extra)
     except Exception as exc:
@@ -151,6 +154,16 @@ def summarize_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
             by_type[case_type]["passed"] += 1
         else:
             by_type[case_type]["failed"] += 1
+    metric_values: Dict[str, List[float]] = {"precision_at_k": [], "recall_at_k": [], "mrr": [], "ndcg_at_k": [], "source_hit": []}
+    for item in results:
+        metrics = item.get("retrieval_metrics", {}) or {}
+        for key in metric_values:
+            if key in metrics:
+                try:
+                    metric_values[key].append(float(metrics[key]))
+                except Exception:
+                    pass
+    retrieval_summary = {key: round(sum(values) / len(values), 4) if values else None for key, values in metric_values.items()}
     return {
         "total": total,
         "passed": passed,
@@ -159,6 +172,7 @@ def summarize_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
         "avg_latency_ms": int(sum(latencies) / len(latencies)) if latencies else 0,
         "max_latency_ms": max(latencies) if latencies else 0,
         "by_type": by_type,
+        "retrieval": retrieval_summary,
     }
 
 

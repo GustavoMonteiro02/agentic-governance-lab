@@ -725,7 +725,31 @@ docs/00_START_HERE.md
 
 It includes architecture diagrams, RAG flow, agent orchestration, tool/MCP explanation, guardrails, traces, evaluations, saved chats, dependency map and interview explanations.
 
-## Latest portfolio-grade feature set
 
-This version adds project memory, real review workflows, report generation, prompt/policy versioning, a performance dashboard, provider abstraction scaffolding, streaming-style endpoints, and a groundedness checker. See `docs/11_selected_features.md`.
+## Latest production features
 
+This version adds:
+
+```text
+Evaluation CI/CD
+Background ingestion jobs
+Authentication + roles
+Advanced retrieval metrics
+Multi-agent review mode
+Deployment-ready Docker/Makefile setup
+Pytest test suite
+Audit/compliance log
+```
+
+Read the detailed explanation in:
+
+```text
+docs/12_production_features.md
+```
+
+Quick validation:
+
+```bash
+make test
+python -m scripts.ci_eval_gate --skip-if-no-api-key
+```

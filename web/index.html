@@ -39,6 +39,10 @@
           <button class="mode-button" data-mode="reports" type="button">Reports</button>
           <button class="mode-button" data-mode="prompts" type="button">Prompts</button>
           <button class="mode-button" data-mode="performance" type="button">Performance</button>
+          <button class="mode-button" data-mode="ingestion" type="button">Ingestion Jobs</button>
+          <button class="mode-button" data-mode="multiagent" type="button">Multi-Agent</button>
+          <button class="mode-button" data-mode="audit" type="button">Audit Log</button>
+          <button class="mode-button" data-mode="ops" type="button">Ops</button>
         </div>
 
         <div class="conversation-bar">
@@ -152,6 +156,28 @@
         <div class="field-grid hidden" id="performanceControls">
           <div class="field wide"><span>Performance dashboard</span><p class="helper-text">Aggregates local traces by run type and highlights slow runs. Streaming endpoints are available at /rag/chat/stream and /agent/analyze/stream.</p></div>
           <div class="field"><span>Refresh</span><button class="secondary" id="refreshPerformanceButton" type="button">Refresh performance</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="ingestionControls">
+          <div class="field wide"><span>Background ingestion jobs</span><p class="helper-text">Upload documents as background jobs with progress instead of blocking the UI.</p></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshIngestionButton" type="button">Refresh jobs</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="multiAgentControls">
+          <div class="field wide"><span>Multi-agent review mode</span><p class="helper-text">Runs AI Act, GDPR, NIST governance and Critic specialists, then aggregates the result.</p></div>
+          <label class="field wide"><span>AI system description</span><textarea id="multiAgentDescription" rows="4" placeholder="Describe the AI system to review..."></textarea></label>
+          <label class="field wide"><span>Review question</span><input id="multiAgentQuestion" placeholder="Assess legal/governance risks and missing controls" /></label>
+          <div class="field"><span>Run</span><button class="primary" id="runMultiAgentButton" type="button">Run multi-agent review</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="auditControls">
+          <div class="field wide"><span>Audit log</span><p class="helper-text">Append-only compliance log of project, review, prompt, report, ingestion and multi-agent actions.</p></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshAuditButton" type="button">Refresh audit</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="opsControls">
+          <div class="field wide"><span>Deployment & ops readiness</span><p class="helper-text">Check API/Qdrant readiness, auth roles and CI/CD evaluation gate information.</p></div>
+          <div class="field"><span>Readiness</span><button class="secondary" id="refreshOpsButton" type="button">Refresh ops status</button></div>
         </div>
 
         <div class="field-grid hidden" id="evalControls">

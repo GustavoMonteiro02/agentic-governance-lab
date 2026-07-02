@@ -1,0 +1,6 @@
+{
+  "min_pass_rate": 0.8,
+  "min_source_hit": 0.75,
+  "min_grounded_retrieval": 0.65,
+  "max_avg_latency_ms": 20000
+}

@@ -140,3 +140,115 @@ async def ingest_uploaded_document(
         "chunks_indexed": len(chunks),
         "metadata": metadata,
     }
+
+
+def ingest_local_document(
+    file_path: Path,
+    filename: str,
+    title: str,
+    category: str,
+    document_type: str,
+    source_type: str,
+    jurisdiction: str,
+    jurisdiction_code: str,
+    region: str,
+    publisher: str,
+    year: int,
+    language: str,
+    legal_status: str,
+    topics: List[str],
+    official: bool = False,
+    progress_callback=None,
+) -> Dict[str, Any]:
+    """Synchronous local-file ingestion used by background ingestion jobs.
+
+    The existing async UploadFile ingestion is kept for backwards compatibility.
+    This function lets the API create a job first, save the upload to disk, then run
+    extraction/chunking/embedding/indexing in a background task with progress events.
+    """
+    upload_dir = Path(settings.upload_dir)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+
+    suffix = Path(filename).suffix.lower() or ".txt"
+    source_id = f"upload_{slugify(title)}_{str(uuid.uuid4())[:8]}"
+    stored_filename = f"{source_id}{suffix}"
+    stored_path = upload_dir / stored_filename
+    if file_path.resolve() != stored_path.resolve():
+        stored_path.write_bytes(file_path.read_bytes())
+
+    if progress_callback:
+        progress_callback("Extract text", 20, suffix)
+    if suffix == ".pdf":
+        text = extract_pdf_text(stored_path)
+        loader_type = "pdf"
+    elif suffix in {".html", ".htm"}:
+        text = extract_html_text(stored_path)
+        loader_type = "html"
+    elif suffix in {".txt", ".md"}:
+        text = stored_path.read_text(encoding="utf-8", errors="ignore")
+        loader_type = "text"
+    else:
+        raise ValueError("Unsupported file type. Use PDF, HTML, TXT or Markdown.")
+
+    if progress_callback:
+        progress_callback("Chunk document", 35, "sentence-aware chunking")
+    chunks = split_text(text)
+    if not chunks:
+        raise ValueError("No text could be extracted from uploaded document.")
+
+    provider = GeminiProvider()
+    store = QdrantVectorStore()
+    metadata = {
+        "category": category,
+        "document_type": document_type,
+        "source_type": source_type,
+        "jurisdiction": jurisdiction,
+        "jurisdiction_code": jurisdiction_code,
+        "region": region,
+        "publisher": publisher,
+        "year": int(year),
+        "language": language,
+        "official": bool(official),
+        "legal_status": legal_status,
+        "topics": topics,
+        "uploaded": True,
+        "filename": stored_filename,
+        "loader_type": loader_type,
+        "ingestion_mode": "background_job",
+    }
+
+    total = len(chunks)
+    for chunk_index, chunk in enumerate(chunks):
+        if progress_callback:
+            progress = 40 + int(((chunk_index + 1) / max(1, total)) * 50)
+            progress_callback("Embed and index chunks", progress, f"{chunk_index + 1}/{total}")
+        embedding = provider.embed_document(chunk, title=title)
+        page_start, page_end = infer_page_range(chunk)
+        chunk_metadata = dict(metadata)
+        chunk_metadata["page_start"] = page_start
+        chunk_metadata["page_end"] = page_end
+        store.add_chunk(
+            source_id=source_id,
+            title=title,
+            url=f"local://{stored_filename}",
+            category=category,
+            jurisdiction=jurisdiction,
+            chunk_index=chunk_index,
+            text=chunk,
+            embedding=embedding,
+            metadata=chunk_metadata,
+        )
+
+    source_record = {
+        "id": source_id,
+        "title": title,
+        "url": f"local://{stored_filename}",
+        "filename": stored_filename,
+        "type": loader_type,
+        **metadata,
+    }
+    save_uploaded_source_metadata(source_record)
+    if progress_callback:
+        progress_callback("Completed", 100, f"{total} chunks indexed")
+
+    return {"source_id": source_id, "title": title, "chunks_indexed": total, "metadata": metadata}

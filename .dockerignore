@@ -1,0 +1,12 @@
+.venv
+__pycache__
+*.pyc
+.env
+data/raw
+data/uploads
+data/pending_uploads
+data/eval_results
+data/traces
+data/chats
+qdrant_storage
+.git

@@ -36,6 +36,10 @@ const reviewsControlsEl = document.getElementById("reviewsControls");
 const reportsControlsEl = document.getElementById("reportsControls");
 const promptsControlsEl = document.getElementById("promptsControls");
 const performanceControlsEl = document.getElementById("performanceControls");
+const ingestionControlsEl = document.getElementById("ingestionControls");
+const multiAgentControlsEl = document.getElementById("multiAgentControls");
+const auditControlsEl = document.getElementById("auditControls");
+const opsControlsEl = document.getElementById("opsControls");
 const runEvalsButton = document.getElementById("runEvalsButton");
 const refreshEvalsButton = document.getElementById("refreshEvalsButton");
 const exportEvalJsonButton = document.getElementById("exportEvalJsonButton");
@@ -53,6 +57,10 @@ const reportFormatEl = document.getElementById("reportFormat");
 const createPromptButton = document.getElementById("createPromptButton");
 const refreshPromptsButton = document.getElementById("refreshPromptsButton");
 const refreshPerformanceButton = document.getElementById("refreshPerformanceButton");
+const refreshIngestionButton = document.getElementById("refreshIngestionButton");
+const runMultiAgentButton = document.getElementById("runMultiAgentButton");
+const refreshAuditButton = document.getElementById("refreshAuditButton");
+const refreshOpsButton = document.getElementById("refreshOpsButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -88,7 +96,11 @@ function setMode(mode) {
   if (reportsControlsEl) reportsControlsEl.classList.toggle("hidden", mode !== "reports");
   if (promptsControlsEl) promptsControlsEl.classList.toggle("hidden", mode !== "prompts");
   if (performanceControlsEl) performanceControlsEl.classList.toggle("hidden", mode !== "performance");
-  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance"].includes(mode));
+  if (ingestionControlsEl) ingestionControlsEl.classList.toggle("hidden", mode !== "ingestion");
+  if (multiAgentControlsEl) multiAgentControlsEl.classList.toggle("hidden", mode !== "multiagent");
+  if (auditControlsEl) auditControlsEl.classList.toggle("hidden", mode !== "audit");
+  if (opsControlsEl) opsControlsEl.classList.toggle("hidden", mode !== "ops");
+  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance", "ingestion", "multiagent", "audit", "ops"].includes(mode));
 
   if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
   if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
@@ -101,6 +113,10 @@ function setMode(mode) {
   else if (mode === "reports") loadReports();
   else if (mode === "prompts") loadPrompts();
   else if (mode === "performance") loadPerformance();
+  else if (mode === "ingestion") loadIngestionJobs();
+  else if (mode === "multiagent") renderEmptyState();
+  else if (mode === "audit") loadAuditLog();
+  else if (mode === "ops") loadOpsStatus();
   else renderConversationMessages();
 }
 
@@ -159,6 +175,26 @@ function renderEmptyState() {
       text: "Run the project evaluation suite from the UI, inspect pass/fail checks, latency, expected sources and answer previews, then export the run.",
       examples: ["Click Run evaluations.", "Export the latest run as Markdown to include in your portfolio README."],
     },
+    ingestion: {
+      title: "Background ingestion jobs",
+      text: "Inspect document ingestion jobs, progress steps, failures and completed indexing runs.",
+      examples: ["Use /documents/upload-job from API docs for async ingestion.", "Refresh jobs after uploading a document."],
+    },
+    multiagent: {
+      title: "Multi-agent review mode",
+      text: "Runs specialist agents for AI Act, GDPR, NIST governance and critique, then aggregates the review.",
+      examples: ["Describe a recruitment AI system above.", "Run the multi-agent review and compare specialists."],
+    },
+    audit: {
+      title: "Audit log",
+      text: "Shows append-only compliance events for important actions like reviews, reports, prompts and ingestion jobs.",
+      examples: ["Create a report, then refresh audit.", "Approve a review, then inspect the transition event."],
+    },
+    ops: {
+      title: "Deployment & ops",
+      text: "Checks readiness, auth role configuration and operational endpoints for production-style deployment.",
+      examples: ["Refresh ops status.", "Use Dockerfile, Makefile and GitHub Actions eval gate."],
+    },
   };
   const item = contentByMode[state.mode] || contentByMode.agent;
   messagesEl.innerHTML = `
@@ -178,6 +214,10 @@ function clearMessages() {
   if (state.mode === "reports") return loadReports();
   if (state.mode === "prompts") return loadPrompts();
   if (state.mode === "performance") return loadPerformance();
+  if (state.mode === "ingestion") return loadIngestionJobs();
+  if (state.mode === "multiagent") return renderEmptyState();
+  if (state.mode === "audit") return loadAuditLog();
+  if (state.mode === "ops") return loadOpsStatus();
   messagesEl.innerHTML = "";
   renderEmptyState();
 }
@@ -966,6 +1006,52 @@ async function loadPerformance() {
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading performance</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
+
+async function loadIngestionJobs() {
+  try {
+    const response = await fetch("/ingestion/jobs?limit=50");
+    const jobs = await response.json();
+    if (!response.ok) throw new Error(jobs.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Background ingestion jobs</strong><p>${jobs.length} job(s) found.</p></div>` + jobs.map((job) => `
+      <article class="message"><div class="message-header"><strong>${escapeHtml(job.title || job.filename || job.job_id)}</strong><small>${escapeHtml(job.status)} · ${escapeHtml(String(job.progress || 0))}%</small></div>
+      <div class="message-content"><p><strong>Current step:</strong> ${escapeHtml(job.current_step || "n/a")}</p><p><strong>Job ID:</strong> ${escapeHtml(job.job_id)}</p>${job.error ? `<p class="warning"><strong>Error:</strong> ${escapeHtml(job.error)}</p>` : ""}</div></article>`).join("");
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ingestion error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function runMultiAgentReview() {
+  const description = document.getElementById("multiAgentDescription").value.trim();
+  const question = document.getElementById("multiAgentQuestion").value.trim() || "Assess legal and governance risks.";
+  if (!description) { messagesEl.innerHTML = `<div class="empty-state"><strong>Missing description</strong><p>Describe an AI system first.</p></div>`; return; }
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Running multi-agent review...</strong><p>AI Act, GDPR, NIST and Critic specialists are reviewing the system.</p></div>`;
+  try {
+    const response = await fetch("/multi-agent/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ system_description: description, question, top_k: Number(topKEl.value), candidate_k: Number(candidateKEl.value), retrieval_mode: retrievalModeEl.value }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = `<article class="message"><div class="message-header"><strong>Multi-agent review</strong><small>risk: ${escapeHtml(data.final_risk_level)} · ${escapeHtml(String(data.duration_ms))} ms</small></div><div class="message-content">${renderMarkdown(data.final_answer || "")}</div></article>` +
+      (data.specialist_results || []).map((item) => `<article class="message"><div class="message-header"><strong>${escapeHtml(item.agent)}</strong><small>risk: ${escapeHtml(item.risk_level)} · confidence: ${escapeHtml(String(item.confidence))}</small></div><div class="message-content">${renderMarkdown(item.answer || "")}</div></article>`).join("");
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Multi-agent error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function loadAuditLog() {
+  try {
+    const [summaryRes, eventsRes] = await Promise.all([fetch("/audit/summary"), fetch("/audit/events?limit=50")]);
+    const summary = await summaryRes.json(); const events = await eventsRes.json();
+    if (!summaryRes.ok) throw new Error(summary.detail || `HTTP ${summaryRes.status}`);
+    if (!eventsRes.ok) throw new Error(events.detail || `HTTP ${eventsRes.status}`);
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Audit summary</strong><p>Total events: ${escapeHtml(String(summary.total || 0))}</p><pre>${escapeHtml(JSON.stringify(summary.by_action || {}, null, 2))}</pre></div>` +
+      events.map((event) => `<article class="message"><div class="message-header"><strong>${escapeHtml(event.action)}</strong><small>${escapeHtml(event.status)} · ${new Date((event.timestamp || 0) * 1000).toLocaleString()}</small></div><div class="message-content"><p><strong>Actor:</strong> ${escapeHtml(event.actor)} (${escapeHtml(event.role)})</p><p><strong>Resource:</strong> ${escapeHtml(event.resource_type)} / ${escapeHtml(event.resource_id || "")}</p><pre>${escapeHtml(JSON.stringify(event.details || {}, null, 2))}</pre></div></article>`).join("");
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Audit error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function loadOpsStatus() {
+  try {
+    const [readyRes, rolesRes] = await Promise.all([fetch("/deployment/readiness"), fetch("/auth/roles")]);
+    const ready = await readyRes.json(); const roles = await rolesRes.json();
+    if (!readyRes.ok) throw new Error(ready.detail || `HTTP ${readyRes.status}`);
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Deployment readiness</strong><pre>${escapeHtml(JSON.stringify(ready, null, 2))}</pre><strong>Roles</strong><pre>${escapeHtml(JSON.stringify(roles, null, 2))}</pre><p>Ops files added: Dockerfile, docker-compose.yml, Makefile, GitHub Actions eval gate, pytest suite.</p></div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ops error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
 composerEl.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.isLoading) return;
@@ -1053,6 +1139,10 @@ if (refreshReportsButton) refreshReportsButton.addEventListener("click", loadRep
 if (createPromptButton) createPromptButton.addEventListener("click", () => createPromptFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Prompt error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (refreshPromptsButton) refreshPromptsButton.addEventListener("click", loadPrompts);
 if (refreshPerformanceButton) refreshPerformanceButton.addEventListener("click", loadPerformance);
+if (refreshIngestionButton) refreshIngestionButton.addEventListener("click", loadIngestionJobs);
+if (runMultiAgentButton) runMultiAgentButton.addEventListener("click", runMultiAgentReview);
+if (refreshAuditButton) refreshAuditButton.addEventListener("click", loadAuditLog);
+if (refreshOpsButton) refreshOpsButton.addEventListener("click", loadOpsStatus);
 
 if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
 if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);

@@ -726,30 +726,6 @@ docs/00_START_HERE.md
 It includes architecture diagrams, RAG flow, agent orchestration, tool/MCP explanation, guardrails, traces, evaluations, saved chats, dependency map and interview explanations.
 
 
-## Latest production features
+## Latest enterprise explainability features
 
-This version adds:
-
-```text
-Evaluation CI/CD
-Background ingestion jobs
-Authentication + roles
-Advanced retrieval metrics
-Multi-agent review mode
-Deployment-ready Docker/Makefile setup
-Pytest test suite
-Audit/compliance log
-```
-
-Read the detailed explanation in:
-
-```text
-docs/12_production_features.md
-```
-
-Quick validation:
-
-```bash
-make test
-python -m scripts.ci_eval_gate --skip-if-no-api-key
-```
+See `docs/13_enterprise_explainability_features.md` for PostgreSQL-ready persistence, dashboard, Evidence Explorer, better citations, claim-level verification, Experiment Lab, streaming/security improvements.

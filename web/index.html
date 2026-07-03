@@ -43,6 +43,10 @@
           <button class="mode-button" data-mode="multiagent" type="button">Multi-Agent</button>
           <button class="mode-button" data-mode="audit" type="button">Audit Log</button>
           <button class="mode-button" data-mode="ops" type="button">Ops</button>
+          <button class="mode-button" data-mode="dashboard" type="button">Dashboard</button>
+          <button class="mode-button" data-mode="evidence" type="button">Evidence Explorer</button>
+          <button class="mode-button" data-mode="experiments" type="button">Experiment Lab</button>
+          <button class="mode-button" data-mode="security" type="button">Security</button>
         </div>
 
         <div class="conversation-bar">
@@ -178,6 +182,38 @@
         <div class="field-grid hidden" id="opsControls">
           <div class="field wide"><span>Deployment & ops readiness</span><p class="helper-text">Check API/Qdrant readiness, auth roles and CI/CD evaluation gate information.</p></div>
           <div class="field"><span>Readiness</span><button class="secondary" id="refreshOpsButton" type="button">Refresh ops status</button></div>
+        </div>
+
+
+
+        <div class="field-grid hidden" id="dashboardControls">
+          <div class="field wide"><span>Portfolio dashboard</span><p class="helper-text">High-level product view: documents, projects, reviews, traces, reports, evals, audit and recommended demo flow.</p></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshDashboardButton" type="button">Refresh dashboard</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="evidenceControls">
+          <div class="field wide"><span>Evidence Explorer</span><p class="helper-text">Inspect Qdrant documents and chunks directly so RAG is not a black box.</p></div>
+          <label class="field"><span>Search query</span><input id="evidenceQuery" placeholder="high-risk AI, Article 5, human oversight..." /></label>
+          <label class="field"><span>Source ID optional</span><input id="evidenceSourceId" placeholder="eu_ai_act_2024" /></label>
+          <div class="field"><span>Documents</span><button class="secondary" id="loadEvidenceDocsButton" type="button">List documents</button></div>
+          <div class="field"><span>Chunks</span><button class="secondary" id="loadEvidenceChunksButton" type="button">List chunks</button></div>
+          <div class="field"><span>Search</span><button class="primary" id="searchEvidenceButton" type="button">Search evidence</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="experimentsControls">
+          <div class="field wide"><span>Experiment Lab</span><p class="helper-text">Compare retrieval configs: hybrid+reranker vs hybrid-only vs dense-vector-only, with groundedness and latency.</p></div>
+          <label class="field wide"><span>Experiment question</span><input id="experimentQuestion" placeholder="What does the AI Act say about high-risk AI systems?" /></label>
+          <label class="field"><span>Expected source IDs</span><input id="experimentExpectedSources" placeholder="eu_ai_act_2024,gdpr_2016_679" /></label>
+          <label class="field checkbox-field"><span>Generate answers?</span><label class="checkbox-row"><input id="experimentGenerateAnswers" type="checkbox" checked /><span>Yes</span></label></label>
+          <div class="field"><span>Run</span><button class="primary" id="runExperimentButton" type="button">Run experiment</button></div>
+          <div class="field"><span>History</span><button class="secondary" id="refreshExperimentsButton" type="button">Refresh experiments</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="securityControls">
+          <div class="field wide"><span>Security & secrets</span><p class="helper-text">Validate safe config, auth mode, missing env vars and secret redaction.</p></div>
+          <label class="field wide"><span>Text to redact</span><input id="redactInput" placeholder="Paste a fake API key or token to test redaction" /></label>
+          <div class="field"><span>Config</span><button class="secondary" id="refreshSecurityButton" type="button">Check config</button></div>
+          <div class="field"><span>Redaction</span><button class="primary" id="redactButton" type="button">Redact text</button></div>
         </div>
 
         <div class="field-grid hidden" id="evalControls">

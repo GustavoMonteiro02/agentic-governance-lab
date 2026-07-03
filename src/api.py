@@ -16,6 +16,11 @@ from src.prompts.prompt_registry import PromptRegistry
 from src.observability.performance import PerformanceAnalytics
 from src.audit.audit_logger import AuditLogger
 from src.security.auth import UserContext, permission_dependency, roles_overview, auth_enabled
+from src.db.database import database
+from src.evidence.explorer import EvidenceExplorer
+from src.experiments.lab import ExperimentLab
+from src.dashboard.summary import DashboardSummary
+from src.security.secrets import redact_text, startup_security_report, safe_config_snapshot
 from src.ingestion.background_jobs import job_store, run_ingestion_job, save_upload_for_job
 from src.multi_agent.review_orchestrator import MultiAgentReviewOrchestrator
 from src.retrieval.metrics import retrieval_metrics
@@ -78,6 +83,9 @@ performance_analytics = PerformanceAnalytics(trace_logger)
 audit_logger = AuditLogger()
 agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
 multi_agent = MultiAgentReviewOrchestrator(base_agent=agent)
+evidence_explorer = EvidenceExplorer(store=rag_pipeline.store)
+experiment_lab = ExperimentLab(rag_pipeline=rag_pipeline)
+dashboard_summary = DashboardSummary(rag_pipeline, trace_logger, project_store, review_store, report_generator, audit_logger)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -547,6 +555,113 @@ def deployment_readiness() -> Dict[str, Any]:
         checks["qdrant"] = f"error: {exc}"
     checks["ready"] = checks["api"] == "ok" and checks["qdrant"] == "ok"
     return checks
+
+
+
+# ---------------------------------------------------------------------------
+# Enterprise transparency features: SQL persistence, dashboard, evidence
+# explorer, experiment lab, citation/claim verification and secrets diagnostics.
+# ---------------------------------------------------------------------------
+
+@app.on_event("startup")
+def startup_init_database() -> None:
+    # Create SQL tables on startup. SQLite is used for local demos; PostgreSQL
+    # is used automatically when DATABASE_URL points to postgres/postgresql.
+    try:
+        database.init()
+    except Exception:
+        # Keep the app usable even if optional DB is temporarily unavailable.
+        pass
+
+
+@app.get("/db/status")
+def db_status(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    return database.status()
+
+
+@app.post("/db/records/{kind}")
+def db_upsert_record(kind: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    result = database.upsert_record(kind=kind, payload=payload, external_id=payload.get("record_id") or payload.get("id"))
+    audit_logger.log("db_record_upserted", actor=user.username, role=user.role, resource_type="db_record", resource_id=result.get("record_id"), details={"kind": kind})
+    return result
+
+
+@app.get("/db/records")
+def db_list_records(kind: str = "", limit: int = 100, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return database.list_records(kind=kind or None, limit=limit)
+
+
+@app.get("/dashboard/summary")
+def dashboard() -> Dict[str, Any]:
+    return dashboard_summary.build()
+
+
+@app.get("/evidence/documents")
+def evidence_documents(limit: int = 2000, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return evidence_explorer.list_documents(limit=limit)
+
+
+@app.get("/evidence/chunks")
+def evidence_chunks(source_id: str = "", limit: int = 200, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return evidence_explorer.list_chunks(source_id=source_id or None, limit=limit)
+
+
+@app.get("/evidence/search")
+def evidence_search(query: str, source_id: str = "", limit: int = 10, user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    if not query.strip():
+        raise HTTPException(status_code=400, detail="query is required")
+    return evidence_explorer.lexical_search(query=query, source_id=source_id or None, limit=limit)
+
+
+@app.post("/experiments/run")
+def run_experiment(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("run_evals"))) -> Dict[str, Any]:
+    question = payload.get("question") or ""
+    if not question.strip():
+        raise HTTPException(status_code=400, detail="question is required")
+    filters = payload.get("filters") or {}
+    result = experiment_lab.run(
+        question=question,
+        expected_source_ids=payload.get("expected_source_ids") or [],
+        filters=filters,
+        configs=payload.get("configs") or None,
+        generate_answers=bool(payload.get("generate_answers", True)),
+    )
+    audit_logger.log("experiment_run_completed", actor=user.username, role=user.role, resource_type="experiment", resource_id=result.get("experiment_id"), details={"winner": result.get("winner")})
+    return result
+
+
+@app.get("/experiments")
+def list_experiments(limit: int = 30, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return experiment_lab.list_runs(limit=limit)
+
+
+@app.get("/experiments/{experiment_id}")
+def get_experiment(experiment_id: str, user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    run = experiment_lab.get_run(experiment_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    return run
+
+
+@app.post("/groundedness/claims")
+def claim_level_verification(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    return groundedness_checker.check(payload.get("answer", ""), payload.get("sources", []) or [])
+
+
+@app.get("/security/config")
+def security_config(user: UserContext = Depends(permission_dependency("view_audit"))) -> Dict[str, Any]:
+    return startup_security_report()
+
+
+@app.post("/security/redact")
+def security_redact(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("view_audit"))) -> Dict[str, Any]:
+    text = str(payload.get("text") or "")
+    return {"redacted": redact_text(text)}
+
+
+@app.get("/security/safe-config")
+def security_safe_config(user: UserContext = Depends(permission_dependency("view_audit"))) -> Dict[str, Any]:
+    return safe_config_snapshot()
 
 
 def build_rag_run_steps(result: Dict[str, Any], input_guardrails: Dict[str, Any], output_guardrails: Dict[str, Any]) -> List[Dict[str, Any]]:

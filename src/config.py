@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     upload_dir: str = "data/uploads"
     uploaded_sources_catalog: str = "data/uploaded_sources.json"
 
+    # Optional SQL persistence. Use PostgreSQL in production-like deployments,
+    # e.g. postgresql+psycopg://user:password@localhost:5432/ai_governance
+    database_url: str = "sqlite:///data/app.db"
+
+    # Local auth/secrets. auth.py still reads env directly for headers,
+    # these fields make diagnostics and redaction visible in /security/config.
+    auth_enabled: bool = False
+    app_api_key: str = "change_me_for_local_demo"
+    auth_default_role: str = "admin"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

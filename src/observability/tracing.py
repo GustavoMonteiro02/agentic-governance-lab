@@ -5,6 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.security.secrets import redact_value
+
 
 class TraceLogger:
     """Small local tracing store for agent/RAG runs.
@@ -256,9 +258,10 @@ class TraceLogger:
     def _safe_json(self, value: Any) -> Any:
         try:
             json.dumps(value)
-            return value
+            safe = value
         except TypeError:
-            return json.loads(json.dumps(value, default=str))
+            safe = json.loads(json.dumps(value, default=str))
+        return redact_value(safe)
 
     def _iso(self, value: Any) -> Optional[str]:
         if value in (None, ""):

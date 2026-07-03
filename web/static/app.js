@@ -40,6 +40,10 @@ const ingestionControlsEl = document.getElementById("ingestionControls");
 const multiAgentControlsEl = document.getElementById("multiAgentControls");
 const auditControlsEl = document.getElementById("auditControls");
 const opsControlsEl = document.getElementById("opsControls");
+const dashboardControlsEl = document.getElementById("dashboardControls");
+const evidenceControlsEl = document.getElementById("evidenceControls");
+const experimentsControlsEl = document.getElementById("experimentsControls");
+const securityControlsEl = document.getElementById("securityControls");
 const runEvalsButton = document.getElementById("runEvalsButton");
 const refreshEvalsButton = document.getElementById("refreshEvalsButton");
 const exportEvalJsonButton = document.getElementById("exportEvalJsonButton");
@@ -61,6 +65,20 @@ const refreshIngestionButton = document.getElementById("refreshIngestionButton")
 const runMultiAgentButton = document.getElementById("runMultiAgentButton");
 const refreshAuditButton = document.getElementById("refreshAuditButton");
 const refreshOpsButton = document.getElementById("refreshOpsButton");
+const refreshDashboardButton = document.getElementById("refreshDashboardButton");
+const loadEvidenceDocsButton = document.getElementById("loadEvidenceDocsButton");
+const loadEvidenceChunksButton = document.getElementById("loadEvidenceChunksButton");
+const searchEvidenceButton = document.getElementById("searchEvidenceButton");
+const evidenceQueryEl = document.getElementById("evidenceQuery");
+const evidenceSourceIdEl = document.getElementById("evidenceSourceId");
+const runExperimentButton = document.getElementById("runExperimentButton");
+const refreshExperimentsButton = document.getElementById("refreshExperimentsButton");
+const experimentQuestionEl = document.getElementById("experimentQuestion");
+const experimentExpectedSourcesEl = document.getElementById("experimentExpectedSources");
+const experimentGenerateAnswersEl = document.getElementById("experimentGenerateAnswers");
+const refreshSecurityButton = document.getElementById("refreshSecurityButton");
+const redactButton = document.getElementById("redactButton");
+const redactInputEl = document.getElementById("redactInput");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -100,7 +118,11 @@ function setMode(mode) {
   if (multiAgentControlsEl) multiAgentControlsEl.classList.toggle("hidden", mode !== "multiagent");
   if (auditControlsEl) auditControlsEl.classList.toggle("hidden", mode !== "audit");
   if (opsControlsEl) opsControlsEl.classList.toggle("hidden", mode !== "ops");
-  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance", "ingestion", "multiagent", "audit", "ops"].includes(mode));
+  if (dashboardControlsEl) dashboardControlsEl.classList.toggle("hidden", mode !== "dashboard");
+  if (evidenceControlsEl) evidenceControlsEl.classList.toggle("hidden", mode !== "evidence");
+  if (experimentsControlsEl) experimentsControlsEl.classList.toggle("hidden", mode !== "experiments");
+  if (securityControlsEl) securityControlsEl.classList.toggle("hidden", mode !== "security");
+  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance", "ingestion", "multiagent", "audit", "ops", "dashboard", "evidence", "experiments", "security"].includes(mode));
 
   if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
   if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
@@ -117,6 +139,10 @@ function setMode(mode) {
   else if (mode === "multiagent") renderEmptyState();
   else if (mode === "audit") loadAuditLog();
   else if (mode === "ops") loadOpsStatus();
+  else if (mode === "dashboard") loadDashboard();
+  else if (mode === "evidence") loadEvidenceDocuments();
+  else if (mode === "experiments") loadExperiments();
+  else if (mode === "security") loadSecurityConfig();
   else renderConversationMessages();
 }
 
@@ -195,6 +221,26 @@ function renderEmptyState() {
       text: "Checks readiness, auth role configuration and operational endpoints for production-style deployment.",
       examples: ["Refresh ops status.", "Use Dockerfile, Makefile and GitHub Actions eval gate."],
     },
+    dashboard: {
+      title: "Product dashboard",
+      text: "A portfolio-friendly executive view that summarizes indexed evidence, projects, reviews, traces, reports and evals.",
+      examples: ["Refresh dashboard.", "Use this as the opening screen in demos."],
+    },
+    evidence: {
+      title: "Evidence Explorer",
+      text: "Inspect documents and chunks directly in Qdrant to debug retrieval and citations.",
+      examples: ["List documents.", "Search evidence for high-risk AI or Article 5."],
+    },
+    experiments: {
+      title: "Experiment Lab",
+      text: "Compare retrieval strategies and show why your RAG settings are chosen based on quality, not guesswork.",
+      examples: ["Run hybrid+reranker vs vector-only.", "Compare source hits and groundedness."],
+    },
+    security: {
+      title: "Security & secrets",
+      text: "Check env/config readiness and validate that traces/config outputs do not leak secrets.",
+      examples: ["Check safe config.", "Test redaction with a fake API key."],
+    },
   };
   const item = contentByMode[state.mode] || contentByMode.agent;
   messagesEl.innerHTML = `
@@ -218,6 +264,10 @@ function clearMessages() {
   if (state.mode === "multiagent") return renderEmptyState();
   if (state.mode === "audit") return loadAuditLog();
   if (state.mode === "ops") return loadOpsStatus();
+  if (state.mode === "dashboard") return loadDashboard();
+  if (state.mode === "evidence") return loadEvidenceDocuments();
+  if (state.mode === "experiments") return loadExperiments();
+  if (state.mode === "security") return loadSecurityConfig();
   messagesEl.innerHTML = "";
   renderEmptyState();
 }
@@ -431,7 +481,9 @@ function renderHumanReview(review) {
 
 function renderGrounding(grounding) {
   const warnings = grounding.warnings || [];
-  return `<strong>Groundedness</strong><div class="filter-tags"><span>support: ${escapeHtml(String(grounding.support_score ?? "n/a"))}</span><span>cited claims: ${escapeHtml(String(grounding.cited_claims ?? "n/a"))}/${escapeHtml(String(grounding.total_claims ?? "n/a"))}</span><span>${escapeHtml(grounding.status || "n/a")}</span>${warnings.map((warning) => `<span>${escapeHtml(warning)}</span>`).join("")}</div>`;
+  const claims = (grounding.claim_verifications || []).slice(0, 8);
+  const claimRows = claims.length ? `<details class="grounding-details"><summary>Claim-level verification</summary>${claims.map((claim) => `<div class="claim-row ${escapeHtml(claim.status || "")}"><strong>${escapeHtml(claim.status || "unknown")}</strong><p>${escapeHtml(claim.claim || "")}</p><small>citations: ${escapeHtml((claim.citations || []).join(", ") || "none")} · overlap: ${escapeHtml(String(claim.best_overlap ?? "n/a"))}</small></div>`).join("")}</details>` : "";
+  return `<strong>Groundedness</strong><div class="filter-tags"><span>support: ${escapeHtml(String(grounding.support_score ?? "n/a"))}</span><span>supported claims: ${escapeHtml(String(grounding.supported_claims ?? "n/a"))}/${escapeHtml(String(grounding.total_claims ?? "n/a"))}</span><span>${escapeHtml(grounding.status || "n/a")}</span>${warnings.map((warning) => `<span>${escapeHtml(warning)}</span>`).join("")}</div>${claimRows}`;
 }
 
 function renderToolCalls(toolCalls) {
@@ -444,6 +496,7 @@ function renderSourceCard(source) {
   return `
     <article class="source-card">
       <div class="source-title">[${escapeHtml(source.label)}] ${escapeHtml(source.title)}</div>
+      <div class="source-meta"><strong>Citation:</strong> ${escapeHtml(source.citation || "n/a")}</div>
       <div class="source-meta">${escapeHtml(source.category || "n/a")} · ${escapeHtml(source.jurisdiction_code || "n/a")} · ${escapeHtml(String(source.year || "n/a"))} · pages ${escapeHtml(formatPages(source))} · chunk ${escapeHtml(String(source.chunk_index))}</div>
       <div class="score-grid">
         <span>Hybrid <strong>${escapeHtml(formatScore(source.hybrid_score))}</strong></span>
@@ -1052,6 +1105,124 @@ async function loadOpsStatus() {
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ops error</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
+
+async function loadDashboard() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading dashboard...</strong></div>`;
+  try {
+    const response = await fetch("/dashboard/summary");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    const cards = data.cards || {};
+    const metrics = Object.entries(cards).map(([key, value]) => `<span class="metric"><strong>${escapeHtml(String(value ?? "n/a"))}</strong><small>${escapeHtml(key.replaceAll("_", " "))}</small></span>`).join("");
+    const demo = (data.recommended_demo_flow || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+    const reviews = (data.pending_reviews || []).map((item) => `<article class="trace-card warning"><div class="trace-card-head"><strong>${escapeHtml(item.title || "Review")}</strong><span>${escapeHtml(item.status || "")}</span></div><p>${escapeHtml(item.risk_level || "")}</p></article>`).join("");
+    const traces = (data.latest_traces || []).map((trace) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(trace.type_label || trace.run_type)}</strong><span>${escapeHtml(trace.status || "")}</span></div><p>${escapeHtml(trace.input_preview || "")}</p><button class="secondary open-trace-button" data-run-id="${escapeHtml(trace.run_id)}" type="button">Open trace</button></article>`).join("");
+    messagesEl.innerHTML = `<div class="eval-detail"><h2>Portfolio dashboard</h2><div class="metric-grid">${metrics}</div><h3>Recommended demo flow</h3><ol>${demo}</ol></div><h3>Pending reviews</h3><div class="trace-grid">${reviews || `<p>No pending reviews.</p>`}</div><h3>Latest traces</h3><div class="trace-grid">${traces}</div>`;
+    bindTraceButtons();
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Dashboard error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function loadEvidenceDocuments() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading indexed documents...</strong></div>`;
+  try {
+    const response = await fetch("/evidence/documents?limit=3000");
+    const docs = await response.json();
+    if (!response.ok) throw new Error(docs.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = docs.length ? `<div class="trace-grid">${docs.map(renderEvidenceDocumentCard).join("")}</div>` : `<div class="empty-state"><strong>No indexed evidence found</strong><p>Run ingestion first.</p></div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Evidence error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+function renderEvidenceDocumentCard(doc) {
+  return `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(doc.title || doc.source_id)}</strong><span>${escapeHtml(String(doc.chunk_count || 0))} chunks</span></div><p>${escapeHtml(doc.sample_preview || "")}</p><div class="filter-tags"><span>${escapeHtml(doc.source_id || "")}</span><span>${escapeHtml(doc.category || "")}</span><span>${escapeHtml(doc.jurisdiction_code || "")}</span><span>${escapeHtml(String(doc.year || ""))}</span></div><button class="secondary evidence-chunks-button" data-source-id="${escapeHtml(doc.source_id)}" type="button">View chunks</button></article>`;
+}
+
+async function loadEvidenceChunks(sourceIdOverride) {
+  const sid = sourceIdOverride || evidenceSourceIdEl.value.trim();
+  const url = `/evidence/chunks?limit=120${sid ? `&source_id=${encodeURIComponent(sid)}` : ""}`;
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading chunks...</strong></div>`;
+  try {
+    const response = await fetch(url);
+    const chunks = await response.json();
+    if (!response.ok) throw new Error(chunks.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = chunks.length ? chunks.map(renderEvidenceChunk).join("") : `<div class="empty-state"><strong>No chunks found</strong></div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Chunk error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function searchEvidence() {
+  const query = evidenceQueryEl.value.trim();
+  if (!query) { messagesEl.innerHTML = `<div class="empty-state"><strong>Missing query</strong><p>Enter a term like high-risk, Article 5, human oversight.</p></div>`; return; }
+  const sid = evidenceSourceIdEl.value.trim();
+  const url = `/evidence/search?query=${encodeURIComponent(query)}&limit=12${sid ? `&source_id=${encodeURIComponent(sid)}` : ""}`;
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Searching evidence...</strong></div>`;
+  try {
+    const response = await fetch(url);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Evidence search</strong><p>${escapeHtml(String(data.count))} chunk(s) matched.</p></div>` + (data.chunks || []).map(renderEvidenceChunk).join("");
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Search error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+function renderEvidenceChunk(chunk) {
+  return `<article class="message"><div class="message-header"><strong>${escapeHtml(chunk.citation || chunk.title || "Chunk")}</strong><small>${escapeHtml(chunk.source_id || "")} · chunk ${escapeHtml(String(chunk.chunk_index ?? ""))}</small></div><div class="message-content"><p>${escapeHtml(chunk.preview || "")}</p><div class="filter-tags"><span>${escapeHtml(chunk.category || "")}</span><span>${escapeHtml(chunk.jurisdiction_code || "")}</span><span>keyword ${escapeHtml(String(chunk.keyword_score || 0))}</span><span>vector ${escapeHtml(String(chunk.vector_score || 0))}</span></div></div></article>`;
+}
+
+async function loadExperiments() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading experiments...</strong></div>`;
+  try {
+    const response = await fetch("/experiments?limit=30");
+    const runs = await response.json();
+    if (!response.ok) throw new Error(runs.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = runs.length ? `<div class="trace-grid">${runs.map((run) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(run.question || "Experiment")}</strong><span>${escapeHtml(run.winner?.name || "")}</span></div><p>${escapeHtml(run.created_at || "")}</p><button class="secondary experiment-open-button" data-experiment-id="${escapeHtml(run.experiment_id)}" type="button">Open</button></article>`).join("")}</div>` : `<div class="empty-state"><strong>No experiments yet</strong><p>Run one to compare retrieval configs.</p></div>`;
+    bindExperimentButtons();
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Experiments error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function runExperiment() {
+  const question = experimentQuestionEl.value.trim();
+  if (!question) { messagesEl.innerHTML = `<div class="empty-state"><strong>Missing question</strong></div>`; return; }
+  const expected = experimentExpectedSourcesEl.value.split(",").map((x) => x.trim()).filter(Boolean);
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Running experiment...</strong><p>This may call the LLM more than once if answer generation is enabled.</p></div>`;
+  try {
+    const response = await fetch("/experiments/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, expected_source_ids: expected, generate_answers: experimentGenerateAnswersEl.checked }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    renderExperimentDetail(data);
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Experiment error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+function renderExperimentDetail(data) {
+  const rows = (data.results || []).map((item) => `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(String(item.source_count))}</td><td>${escapeHtml(String(item.source_hit_rate ?? "n/a"))}</td><td>${escapeHtml(String(item.grounding_support_score ?? "n/a"))}</td><td>${escapeHtml(String(item.latency_ms))}ms</td></tr>`).join("");
+  const cards = (data.results || []).map((item) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(String(item.latency_ms))}ms</span></div><p>sources: ${escapeHtml((item.source_ids || []).join(", "))}</p><p>${escapeHtml(item.answer_preview || "")}</p></article>`).join("");
+  messagesEl.innerHTML = `<div class="eval-detail"><h2>Experiment result</h2><p><strong>Winner:</strong> ${escapeHtml(data.winner?.name || "n/a")} — ${escapeHtml(data.winner?.reason || "")}</p><div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Config</th><th>Sources</th><th>Source hit</th><th>Grounding</th><th>Latency</th></tr></thead><tbody>${rows}</tbody></table></div></div><div class="trace-grid">${cards}</div>`;
+}
+
+function bindExperimentButtons() {
+  document.querySelectorAll(".experiment-open-button").forEach((button) => button.addEventListener("click", async () => {
+    const response = await fetch(`/experiments/${encodeURIComponent(button.dataset.experimentId)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    renderExperimentDetail(data);
+  }));
+}
+
+async function loadSecurityConfig() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading security diagnostics...</strong></div>`;
+  try {
+    const response = await fetch("/security/config");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Security diagnostics: ${escapeHtml(data.status)}</strong><pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre></div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Security error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function redactTextFromForm() {
+  const text = redactInputEl.value || "";
+  const response = await fetch("/security/redact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Redacted output</strong><pre>${escapeHtml(data.redacted || "")}</pre></div>`;
+}
+
 composerEl.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.isLoading) return;
@@ -1143,6 +1314,15 @@ if (refreshIngestionButton) refreshIngestionButton.addEventListener("click", loa
 if (runMultiAgentButton) runMultiAgentButton.addEventListener("click", runMultiAgentReview);
 if (refreshAuditButton) refreshAuditButton.addEventListener("click", loadAuditLog);
 if (refreshOpsButton) refreshOpsButton.addEventListener("click", loadOpsStatus);
+if (refreshDashboardButton) refreshDashboardButton.addEventListener("click", loadDashboard);
+if (loadEvidenceDocsButton) loadEvidenceDocsButton.addEventListener("click", loadEvidenceDocuments);
+if (loadEvidenceChunksButton) loadEvidenceChunksButton.addEventListener("click", () => loadEvidenceChunks());
+if (searchEvidenceButton) searchEvidenceButton.addEventListener("click", searchEvidence);
+document.addEventListener("click", (event) => { const b = event.target.closest(".evidence-chunks-button"); if (b) loadEvidenceChunks(b.dataset.sourceId); });
+if (runExperimentButton) runExperimentButton.addEventListener("click", runExperiment);
+if (refreshExperimentsButton) refreshExperimentsButton.addEventListener("click", loadExperiments);
+if (refreshSecurityButton) refreshSecurityButton.addEventListener("click", loadSecurityConfig);
+if (redactButton) redactButton.addEventListener("click", () => redactTextFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Redaction error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 
 if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
 if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);

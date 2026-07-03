@@ -895,3 +895,10 @@ h1 {
     grid-column: 1 / -1;
   }
 }
+
+.grounding-details { margin-top: 0.75rem; border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem; background: rgba(255,255,255,0.03); }
+.claim-row { border-top: 1px solid var(--border); padding: 0.6rem 0; }
+.claim-row:first-of-type { border-top: 0; }
+.claim-row.supported strong { color: #8ee6a8; }
+.claim-row.weak_support strong, .claim-row.unsupported strong, .claim-row.unknown_citation strong { color: #ffd166; }
+.link-button { display: inline-block; text-decoration: none; }

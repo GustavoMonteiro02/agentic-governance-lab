@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.config import settings
+from src.citations.enricher import enrich_source_citation
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.hybrid_reranker import HybridReranker
 from src.rag.vector_store import MetadataFilters, QdrantVectorStore, SearchResult
@@ -241,6 +242,7 @@ Context:
                 f"Scores: {score_line}\n"
                 f"Metadata: {metadata_line}\n\n{result['text']}"
             )
+            enriched_result = enrich_source_citation(dict(result))
             sources.append(
                 {
                     "label": source_label,
@@ -260,6 +262,9 @@ Context:
                     "language": result.get("language"),
                     "legal_status": result.get("legal_status"),
                     "topics": result.get("topics") or [],
+                    "article": enriched_result.get("article"),
+                    "section_heading": enriched_result.get("section_heading"),
+                    "citation": enriched_result.get("citation"),
                     "chunk_index": result["chunk_index"],
                     "score": result.get("hybrid_score", result.get("score", 0.0)),
                     "hybrid_score": result.get("hybrid_score", 0.0),

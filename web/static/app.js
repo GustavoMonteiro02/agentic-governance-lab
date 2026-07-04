@@ -1,5 +1,5 @@
 const state = {
-  mode: "agent",
+  mode: "home",
   chatHistory: [],
   isLoading: false,
   latestEvalRunId: null,
@@ -8,6 +8,18 @@ const state = {
   conversations: [],
   localMessages: [],
   latestAssistantPayload: null,
+  currentWizardSessionId: null,
+};
+
+const nativeFetch = window.fetch.bind(window);
+function getSelectedRole() { return localStorage.getItem("agw_role") || "admin"; }
+window.fetch = (input, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  if (!headers.has("X-Role")) headers.set("X-Role", getSelectedRole());
+  if (!headers.has("X-User")) headers.set("X-User", "local_demo_user");
+  const apiKey = localStorage.getItem("agw_api_key");
+  if (apiKey && !headers.has("X-API-Key")) headers.set("X-API-Key", apiKey);
+  return nativeFetch(input, { ...init, headers });
 };
 
 const messagesEl = document.getElementById("messages");
@@ -19,6 +31,11 @@ const messageTemplate = document.getElementById("messageTemplate");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const modelText = document.getElementById("modelText");
+const roleSelectEl = document.getElementById("roleSelect");
+const loadDemoButton = document.getElementById("loadDemoButton");
+const startAssessmentButton = document.getElementById("startAssessmentButton");
+const startEvidenceButton = document.getElementById("startEvidenceButton");
+const startEvalsButton = document.getElementById("startEvalsButton");
 
 const conversationSelect = document.getElementById("conversationSelect");
 const newConversationButton = document.getElementById("newConversationButton");
@@ -26,6 +43,9 @@ const refreshConversationsButton = document.getElementById("refreshConversations
 const deleteConversationButton = document.getElementById("deleteConversationButton");
 const conversationStatus = document.getElementById("conversationStatus");
 
+const homeControlsEl = document.getElementById("homeControls");
+const wizardControlsEl = document.getElementById("wizardControls");
+const deploymentControlsEl = document.getElementById("deploymentControls");
 const agentControlsEl = document.getElementById("agentControls");
 const ragControlsEl = document.getElementById("ragControls");
 const chatControlsEl = document.getElementById("chatControls");
@@ -61,11 +81,23 @@ const reportFormatEl = document.getElementById("reportFormat");
 const createPromptButton = document.getElementById("createPromptButton");
 const refreshPromptsButton = document.getElementById("refreshPromptsButton");
 const refreshPerformanceButton = document.getElementById("refreshPerformanceButton");
+const performanceScopeEl = document.getElementById("performanceScope");
+const performanceLimitEl = document.getElementById("performanceLimit");
 const refreshIngestionButton = document.getElementById("refreshIngestionButton");
 const runMultiAgentButton = document.getElementById("runMultiAgentButton");
 const refreshAuditButton = document.getElementById("refreshAuditButton");
 const refreshOpsButton = document.getElementById("refreshOpsButton");
 const refreshDashboardButton = document.getElementById("refreshDashboardButton");
+const refreshDeploymentButton = document.getElementById("refreshDeploymentButton");
+const wizardSessionSelectEl = document.getElementById("wizardSessionSelect");
+const refreshWizardButton = document.getElementById("refreshWizardButton");
+const createWizardButton = document.getElementById("createWizardButton");
+const runWizardButton = document.getElementById("runWizardButton");
+const wizardReviewButton = document.getElementById("wizardReviewButton");
+const wizardReportButton = document.getElementById("wizardReportButton");
+const wizardFinalizeButton = document.getElementById("wizardFinalizeButton");
+const loadDemoFromDashboardButton = document.getElementById("loadDemoFromDashboardButton");
+const runDbMigrationButton = document.getElementById("runDbMigrationButton");
 const loadEvidenceDocsButton = document.getElementById("loadEvidenceDocsButton");
 const loadEvidenceChunksButton = document.getElementById("loadEvidenceChunksButton");
 const searchEvidenceButton = document.getElementById("searchEvidenceButton");
@@ -90,6 +122,42 @@ const rerankerWeightEl = document.getElementById("rerankerWeight");
 const systemPromptEl = document.getElementById("systemPrompt");
 const systemDescriptionEl = document.getElementById("systemDescription");
 const agentQuestionEl = document.getElementById("agentQuestion");
+const pageTitleEl = document.getElementById("pageTitle");
+const pageSubtitleEl = document.getElementById("pageSubtitle");
+const pageIconEl = document.getElementById("pageIcon");
+
+const modeMeta = {
+  home: { icon: "⌂", title: "Start Here", subtitle: "Guided demo flow for AI governance assessments, evidence verification, reports, traces, and evaluations." },
+  wizard: { icon: "◎", title: "Assessment Wizard", subtitle: "Run the full product journey: AI-system profile, scope, grounded analysis, evidence verification, review, report and audit-ready completion." },
+  agent: { icon: "◇", title: "Agent Workbench", subtitle: "Analyze AI systems with grounded evidence, guardrails, tools, traces, reviews, and structured outputs." },
+  rag: { icon: "⌕", title: "RAG Chat", subtitle: "Ask governance and AI-law questions using Qdrant hybrid retrieval, reranking, citations, and groundedness checks." },
+  chat: { icon: "✦", title: "Normal Chat", subtitle: "Direct Gemini chat for general reasoning, drafting, and quick technical exploration." },
+  upload: { icon: "⇧", title: "Upload Documents", subtitle: "Add PDFs, HTML, TXT, or Markdown files with rich metadata and index them into Qdrant." },
+  traces: { icon: "∿", title: "Trace Explorer", subtitle: "Inspect every agent step, tool call, guardrail warning, retrieval decision, and generated output." },
+  evals: { icon: "★", title: "Evaluations", subtitle: "Run quality checks, compare expected sources, inspect failures, and export evaluation results." },
+  projects: { icon: "◫", title: "AI System Profiles", subtitle: "Persist AI-system context so analyses become case-based instead of isolated chats." },
+  reviews: { icon: "✓", title: "Human Review", subtitle: "Approve, reject, request changes, and finalize governance assessments with auditability." },
+  reports: { icon: "☷", title: "Reports", subtitle: "Generate downloadable governance reports from grounded agent responses and reviews." },
+  prompts: { icon: "¶", title: "Prompt Versions", subtitle: "Manage prompt and policy versions used by agents, RAG answers, and evaluation runs." },
+  performance: { icon: "↗", title: "Performance", subtitle: "Monitor agent latency, trace volume, evaluation quality, retrieval success, and groundedness." },
+  ingestion: { icon: "▤", title: "Ingestion Jobs", subtitle: "Track document extraction, chunking, embedding, indexing progress, and failures." },
+  multiagent: { icon: "⌘", title: "Multi-Agent Review", subtitle: "Coordinate AI Act, GDPR, NIST, and critic specialists for deeper governance analysis." },
+  audit: { icon: "◷", title: "Audit Log", subtitle: "Review append-only compliance events across reviews, reports, prompts, ingestion, and experiments." },
+  ops: { icon: "≋", title: "Ops Readiness", subtitle: "Check deployment health, CI/CD gates, Docker services, role settings, and operational status." },
+  deployment: { icon: "⬢", title: "Production Deployment", subtitle: "Production-grade Docker Compose, readiness checks, env validation, deployment commands and release checklist." },
+  dashboard: { icon: "▦", title: "Dashboard", subtitle: "Executive product overview for demos, portfolio walkthroughs, and system status." },
+  evidence: { icon: "▣", title: "Evidence Explorer", subtitle: "Inspect indexed documents, chunks, metadata, source quality, and retrieval behavior." },
+  experiments: { icon: "⚗", title: "Experiment Lab", subtitle: "Compare retrieval strategies, reranking settings, groundedness, latency, and source hits." },
+  security: { icon: "盾", title: "Security", subtitle: "Validate safe configuration, redact secrets, inspect auth mode, and check missing environment variables." },
+};
+
+function updatePageHeader(mode) {
+  const meta = modeMeta[mode] || modeMeta.agent;
+  if (pageTitleEl) pageTitleEl.textContent = meta.title;
+  if (pageSubtitleEl) pageSubtitleEl.textContent = meta.subtitle;
+  if (pageIconEl) pageIconEl.textContent = meta.icon;
+  document.body.dataset.mode = mode;
+}
 
 const filters = {
   source_id: document.getElementById("sourceFilter"),
@@ -103,7 +171,11 @@ const filters = {
 
 function setMode(mode) {
   state.mode = mode;
+  updatePageHeader(mode);
   document.querySelectorAll(".mode-button").forEach((button) => button.classList.toggle("active", button.dataset.mode === mode));
+  if (homeControlsEl) homeControlsEl.classList.toggle("hidden", mode !== "home");
+  if (wizardControlsEl) wizardControlsEl.classList.toggle("hidden", mode !== "wizard");
+  if (deploymentControlsEl) deploymentControlsEl.classList.toggle("hidden", mode !== "deployment");
   agentControlsEl.classList.toggle("hidden", mode !== "agent");
   ragControlsEl.classList.toggle("hidden", mode !== "rag" && mode !== "agent");
   chatControlsEl.classList.toggle("hidden", mode !== "chat");
@@ -122,13 +194,20 @@ function setMode(mode) {
   if (evidenceControlsEl) evidenceControlsEl.classList.toggle("hidden", mode !== "evidence");
   if (experimentsControlsEl) experimentsControlsEl.classList.toggle("hidden", mode !== "experiments");
   if (securityControlsEl) securityControlsEl.classList.toggle("hidden", mode !== "security");
-  composerEl.classList.toggle("hidden", ["upload", "traces", "evals", "projects", "reviews", "reports", "prompts", "performance", "ingestion", "multiagent", "audit", "ops", "dashboard", "evidence", "experiments", "security"].includes(mode));
+  // Keep the composer visible in every section. For non-chat pages it acts as a contextual page copilot,
+  // so the UI never feels like a static black box.
+  composerEl.classList.remove("hidden");
 
-  if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
-  if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
-  if (mode === "chat") inputEl.placeholder = "Ask Gemini anything...";
+  if (mode === "home") inputEl.placeholder = "Ask how to demo this project, what to click next, or load the demo workspace...";
+  else if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
+  else if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
+  else if (mode === "chat") inputEl.placeholder = "Ask Gemini anything...";
+  else inputEl.placeholder = `Ask the ${modeMeta[mode]?.title || "Workbench"} copilot about this page, errors, next steps, or what to test...`;
 
-  if (mode === "traces") loadTraces();
+  if (mode === "home") renderLandingPage();
+  else if (mode === "wizard") loadWizardSessions();
+  else if (mode === "deployment") loadDeploymentReadiness();
+  else if (mode === "traces") loadTraces();
   else if (mode === "evals") loadEvaluationDashboard();
   else if (mode === "projects") loadProjects();
   else if (mode === "reviews") loadReviews();
@@ -148,6 +227,21 @@ function setMode(mode) {
 
 function renderEmptyState() {
   const contentByMode = {
+    home: {
+      title: "Portfolio demo launcher",
+      text: "This landing page turns the many platform modules into one coherent product journey: load demo data, run governance assessment, inspect evidence, review claims, export report and check observability.",
+      examples: ["Click Load demo workspace.", "Open Dashboard, Agent Workbench, Evidence Explorer and Evaluations in sequence."],
+    },
+    wizard: {
+      title: "Guided assessment wizard",
+      text: "Use one coherent workflow from AI-system description through grounded analysis, evidence verification, human review, report export and audit-ready completion.",
+      examples: ["Fill the profile fields, then click Create wizard.", "Run assessment, create review, generate report, then finalize the session."],
+    },
+    deployment: {
+      title: "Production deployment",
+      text: "Validate Docker services, API readiness, Qdrant, database, auth mode, safe config and release commands before deploying.",
+      examples: ["Run make prod-up locally.", "Run make prod-check and make prod-eval-gate before publishing."],
+    },
     agent: {
       title: "Agent Workbench mode",
       text: "The agent runs a multi-step workflow: input guardrails → classify system → call document-search tool → structured assessment → output guardrails → human-review decision.",
@@ -252,7 +346,36 @@ function renderEmptyState() {
     </div>`;
 }
 
+function renderLandingPage() {
+  messagesEl.innerHTML = `
+    <div class="landing-grid">
+      <article class="landing-card hero-card"><span class="kicker">Portfolio-ready workflow</span><h2>AI Governance Agent Workbench</h2><p>Demonstrate RAG, Qdrant, agent orchestration, citations, human review, evaluations, traces, security and deployment readiness as one product journey.</p><div class="quick-actions"><button class="primary inline-action" data-target-mode="wizard">Open wizard</button><button class="secondary inline-action" data-target-mode="evidence">Inspect evidence</button><button class="secondary inline-action" data-target-mode="evals">Run evals</button></div></article>
+      <article class="landing-card"><strong>1. Create or load an AI system</strong><p>Use Projects or the demo workspace to create realistic case-management context.</p></article>
+      <article class="landing-card"><strong>2. Guided wizard</strong><p>The Assessment Wizard connects project memory, scope, agent analysis, evidence, review and report.</p></article>
+      <article class="landing-card"><strong>3. Verify sources and claims</strong><p>Evidence Explorer and groundedness checks make the RAG pipeline explainable.</p></article>
+      <article class="landing-card"><strong>4. Review, report and audit</strong><p>Human review, reports, audit logs and traces show enterprise governance readiness.</p></article>
+    </div>`;
+}
+
+async function loadDemoWorkspace() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading demo workspace...</strong><p>Creating projects, traces, reviews, reports, chats and audit events.</p></div></div>`;
+  const response = await fetch("/demo/workspace", { method: "POST" });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadConversations();
+  messagesEl.innerHTML = `<div class="message assistant"><div class="message-header"><strong>Demo workspace loaded</strong><small>portfolio seed data</small></div><div class="message-content"><p>Created demo records for projects, reviews, reports, traces, saved chats and audit events.</p><pre>${escapeHtml(JSON.stringify(data.created || {}, null, 2))}</pre></div></div>`;
+}
+
+async function migrateDatabaseFromUi() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Running database migration...</strong><p>Applying Alembic migrations to PostgreSQL/SQLite.</p></div></div>`;
+  const response = await fetch("/db/migrate", { method: "POST" });
+  const data = await response.json();
+  messagesEl.innerHTML = renderJsonPanel("Database migration", data);
+}
+
 function clearMessages() {
+  if (state.mode === "wizard") return loadWizardSessions();
+  if (state.mode === "deployment") return loadDeploymentReadiness();
   if (state.mode === "traces") return loadTraces();
   if (state.mode === "evals") return loadEvaluationDashboard();
   if (state.mode === "projects") return loadProjects();
@@ -274,7 +397,7 @@ function clearMessages() {
 
 function renderConversationMessages() {
   messagesEl.innerHTML = "";
-  const visible = state.localMessages.filter((msg) => ["agent", "rag", "chat", "upload"].includes(msg.mode || msg.meta || state.mode));
+  const visible = state.localMessages || [];
   if (!visible.length) {
     renderEmptyState();
     return;
@@ -434,7 +557,9 @@ function showProcessingSteps(mode) {
     ? ["Input guardrails", "Classify system", "Search documents", "Build structured assessment", "Guardrails + human review"]
     : mode === "rag"
       ? ["Embed query", "Dense + keyword search", "Fusion", "Rerank", "Generate grounded answer"]
-      : ["Call Gemini", "Generate answer"];
+      : mode === "chat"
+        ? ["Call Gemini", "Generate answer"]
+        : ["Read current page", "Call contextual page copilot", "Return practical guidance"];
   const node = document.createElement("article");
   node.className = "message assistant processing-card";
   node.innerHTML = `
@@ -608,7 +733,7 @@ async function sendAgentAnalysis(question) {
   const response = await fetch("/agent/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${data.assessment.confidence}`, mode: "agent", sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps, traceId: data.trace_id, grounding: data.grounding, assessment: data.assessment });
+  appendMessage({ role: "assistant", content: data.answer, meta: `risk: ${data.assessment.risk_level} · confidence: ${data.assessment.confidence}`, mode: "home", sources: data.sources, retrievalStrategy: data.retrieval_strategy, guardrails: data.guardrails, humanReview: data.human_review, toolCalls: data.tool_calls, runSteps: data.run_steps, traceId: data.trace_id, grounding: data.grounding, assessment: data.assessment });
 }
 
 async function sendNormalChat(question) {
@@ -619,6 +744,19 @@ async function sendNormalChat(question) {
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
   state.chatHistory.push({ role: "assistant", content: data.answer });
   appendMessage({ role: "assistant", content: data.answer, meta: `${data.provider} · ${data.model}`, mode: "chat", traceId: data.trace_id });
+}
+
+async function sendPageAssistantQuestion(question) {
+  const page = modeMeta[state.mode] || modeMeta.agent;
+  const system = `You are the contextual page copilot for the AI Governance Agent Workbench. The user is currently on the "${page.title}" page. Explain how this page works, help debug visible errors, suggest the next test action, and connect the answer to the project architecture. Be practical and concise. If the user asks for an operation that must be done through a button or endpoint, tell them exactly what to click or which endpoint/command to use. Do not pretend to execute UI actions.`;
+  const response = await fetch("/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: question }] }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  appendMessage({ role: "assistant", content: data.answer, meta: `${page.title} copilot · ${data.model}`, mode: state.mode, traceId: data.trace_id });
 }
 
 function updateEvalExportButtons(runId) {
@@ -662,6 +800,10 @@ function renderEvalDetail(run) {
         <span class="metric"><strong>${escapeHtml(formatPercent(summary.pass_rate))}</strong><small>pass rate</small></span>
         <span class="metric"><strong>${escapeHtml(String(summary.avg_latency_ms || 0))}ms</strong><small>avg latency</small></span>
         <span class="metric"><strong>${escapeHtml(String(run.duration_ms || 0))}ms</strong><small>total duration</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.retrieval?.precision_at_k ?? "n/a"))}</strong><small>precision@k</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.retrieval?.recall_at_k ?? "n/a"))}</strong><small>recall@k</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.retrieval?.mrr ?? "n/a"))}</strong><small>MRR</small></span>
+        <span class="metric"><strong>${escapeHtml(String(summary.retrieval?.ndcg_at_k ?? "n/a"))}</strong><small>nDCG@k</small></span>
       </div>
     </div>
     <div class="eval-table-wrap">
@@ -1044,30 +1186,99 @@ async function activatePrompt(name, version) {
 }
 
 async function loadPerformance() {
-  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading performance...</strong></div>`;
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading performance dashboard...</strong><p>Aggregating traces, latency and run quality signals.</p></div></div>`;
   try {
-    const response = await fetch("/performance/summary?limit=200");
+    const scope = performanceScopeEl?.value || "all";
+    const limit = performanceLimitEl?.value || "200";
+    const params = new URLSearchParams({ limit, scope });
+    if (scope === "conversation" && state.currentConversationId) params.set("conversation_id", state.currentConversationId);
+    const response = await fetch(`/performance/summary?${params.toString()}`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-    const byType = Object.entries(data.by_type || {}).map(([type, item]) => `<tr><td>${escapeHtml(type)}</td><td>${escapeHtml(String(item.count))}</td><td>${escapeHtml(String(item.avg_duration_ms))}ms</td><td>${escapeHtml(String(item.max_duration_ms))}ms</td></tr>`).join("");
-    const slowest = (data.slowest_runs || []).map((trace) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(trace.type_label || trace.run_type)}</strong><span>${escapeHtml(String(trace.duration_ms))}ms</span></div><p>${escapeHtml(trace.input_preview || "")}</p><button class="secondary open-trace-button" data-run-id="${escapeHtml(trace.run_id)}" type="button">Open trace</button></article>`).join("");
+
+    const scopeLabel = data.scope_label || (scope === "conversation" ? "Current conversation" : "All project traces");
+    const byTypeEntries = Object.entries(data.by_type || {}).sort((a, b) => (b[1].count || 0) - (a[1].count || 0));
+    const totalTraces = Number(data.completed_count || 0);
+    const avgLatency = Number(data.avg_duration_ms || 0);
+    const maxAvg = Math.max(1, ...byTypeEntries.map(([, item]) => Number(item.avg_duration_ms || 0)));
+    const maxCount = Math.max(1, ...byTypeEntries.map(([, item]) => Number(item.count || 0)));
+
+    const typeCards = byTypeEntries.slice(0, 8).map(([type, item]) => {
+      const countWidth = Math.max(5, Math.round((Number(item.count || 0) / maxCount) * 100));
+      const latencyWidth = Math.max(5, Math.round((Number(item.avg_duration_ms || 0) / maxAvg) * 100));
+      return `<article class="run-type-card">
+        <div class="run-type-head"><strong>${escapeHtml(type)}</strong><span>${escapeHtml(String(item.count || 0))} runs</span></div>
+        <div class="mini-bar"><span style="width:${countWidth}%"></span></div>
+        <div class="run-type-meta"><span>Avg ${escapeHtml(String(item.avg_duration_ms || 0))}ms</span><span>Max ${escapeHtml(String(item.max_duration_ms || 0))}ms</span></div>
+        <div class="mini-bar latency"><span style="width:${latencyWidth}%"></span></div>
+      </article>`;
+    }).join("");
+
+    const slowest = (data.slowest_runs || []).slice(0, 6).map((trace) => {
+      const ms = Number(trace.duration_ms || 0);
+      const severity = ms > avgLatency * 1.8 ? "danger" : ms > avgLatency * 1.2 ? "warning" : "ok";
+      return `<article class="recent-run-card ${severity}">
+        <div class="run-status-icon">${severity === "danger" ? "×" : severity === "warning" ? "!" : "✓"}</div>
+        <div class="recent-run-main"><strong>${escapeHtml(trace.type_label || trace.run_type || "Run")}</strong><small>${escapeHtml(trace.input_preview || "No input preview")}</small></div>
+        <div class="recent-run-side"><span>${escapeHtml(String(ms))}ms</span><button class="ghost-button open-trace-button" data-run-id="${escapeHtml(trace.run_id)}" type="button">Open</button></div>
+      </article>`;
+    }).join("");
+
     messagesEl.innerHTML = `
-      <div class="eval-detail"><h2>Performance summary</h2><div class="metric-grid"><span class="metric"><strong>${escapeHtml(String(data.completed_count))}</strong><small>completed traces</small></span><span class="metric"><strong>${escapeHtml(String(data.avg_duration_ms))}ms</strong><small>average latency</small></span></div><p>${escapeHtml(data.note || "")}</p></div>
-      <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Run type</th><th>Count</th><th>Avg latency</th><th>Max latency</th></tr></thead><tbody>${byType}</tbody></table></div>
-      <h3>Slowest runs</h3><div class="trace-grid">${slowest}</div>`;
+      <section class="performance-dashboard">
+        <div class="scope-banner"><strong>${escapeHtml(scopeLabel)}</strong><span>${escapeHtml(data.note || "Aggregated from trace records.")}</span></div>
+        <div class="kpi-grid professional">
+          <article class="kpi-card accent-blue"><span class="kpi-icon">↗</span><small>Average latency</small><strong>${escapeHtml(String(avgLatency))}ms</strong><em>across completed traces</em></article>
+          <article class="kpi-card accent-cyan"><span class="kpi-icon">∿</span><small>Total traces</small><strong>${escapeHtml(String(totalTraces))}</strong><em>local trace records</em></article>
+          <article class="kpi-card accent-green"><span class="kpi-icon">✓</span><small>Run types</small><strong>${escapeHtml(String(byTypeEntries.length))}</strong><em>observed workflows</em></article>
+          <article class="kpi-card accent-purple"><span class="kpi-icon">★</span><small>Slowest tracked</small><strong>${escapeHtml(String((data.slowest_runs || []).length))}</strong><em>debug candidates</em></article>
+        </div>
+
+        <div class="dashboard-grid-2">
+          <section class="analytics-panel wide-panel">
+            <div class="panel-title-row"><div><h3>Latency by workflow</h3><p>Average and max duration grouped by trace type.</p></div><span class="pill">${escapeHtml(String(totalTraces))} completed</span></div>
+            <div class="run-type-grid">${typeCards || `<p class="muted">No completed traces yet. Run RAG or Agent workflows first.</p>`}</div>
+          </section>
+
+          <section class="analytics-panel recent-panel">
+            <div class="panel-title-row"><div><h3>Slowest runs</h3><p>Open traces to inspect bottlenecks.</p></div></div>
+            <div class="recent-run-list">${slowest || `<p class="muted">No slow runs found yet.</p>`}</div>
+          </section>
+        </div>
+
+        <section class="analytics-panel">
+          <div class="panel-title-row"><div><h3>Operational note</h3><p>${escapeHtml(data.note || "Performance is estimated from locally stored traces.")}</p></div></div>
+          <div class="ops-callout"><strong>How to use this:</strong><span>Run the same questions with different retrieval configs, then compare latency, source quality, groundedness, and trace details.</span></div>
+        </section>
+      </section>`;
     bindTraceButtons();
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Error loading performance</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
 
 async function loadIngestionJobs() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading ingestion jobs...</strong><p>Checking asynchronous document ingestion status.</p></div></div>`;
   try {
     const response = await fetch("/ingestion/jobs?limit=50");
     const jobs = await response.json();
     if (!response.ok) throw new Error(jobs.detail || `HTTP ${response.status}`);
-    messagesEl.innerHTML = `<div class="empty-state"><strong>Background ingestion jobs</strong><p>${jobs.length} job(s) found.</p></div>` + jobs.map((job) => `
-      <article class="message"><div class="message-header"><strong>${escapeHtml(job.title || job.filename || job.job_id)}</strong><small>${escapeHtml(job.status)} · ${escapeHtml(String(job.progress || 0))}%</small></div>
-      <div class="message-content"><p><strong>Current step:</strong> ${escapeHtml(job.current_step || "n/a")}</p><p><strong>Job ID:</strong> ${escapeHtml(job.job_id)}</p>${job.error ? `<p class="warning"><strong>Error:</strong> ${escapeHtml(job.error)}</p>` : ""}</div></article>`).join("");
+    const jobCards = (jobs || []).map((job) => {
+      const status = String(job.status || "unknown");
+      const progress = job.progress || {};
+      const pct = Number(progress.percent ?? progress.percentage ?? 0);
+      return `<article class="trace-card job-card ${escapeHtml(status)}">
+        <div class="trace-card-head"><strong>${escapeHtml(job.payload?.title || job.title || job.job_id)}</strong><span>${escapeHtml(status)}</span></div>
+        <p>${escapeHtml(job.payload?.filename || "Uploaded document")} · ${escapeHtml(job.job_id || "")}</p>
+        <div class="progress-track"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>
+        <div class="filter-tags"><span>${escapeHtml(String(pct))}%</span><span>${escapeHtml(progress.step || job.current_step || "queued")}</span><span>${escapeHtml(job.created_at_iso || "")}</span></div>
+        ${job.error ? `<pre>${escapeHtml(job.error)}</pre>` : ""}
+      </article>`;
+    }).join("");
+    messagesEl.innerHTML = `
+      <section class="section-dashboard">
+        <div class="scope-banner"><strong>Ingestion jobs</strong><span>Use the chat composer below to ask about job failures, status fields, or next commands.</span></div>
+        ${jobCards ? `<div class="trace-grid">${jobCards}</div>` : `<div class="empty-state"><strong>No ingestion jobs yet</strong><p>Use /documents/upload-job in API docs, or use Upload Docs for synchronous indexing.</p></div>`}
+      </section>`;
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ingestion error</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
@@ -1097,11 +1308,22 @@ async function loadAuditLog() {
 }
 
 async function loadOpsStatus() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Checking ops readiness...</strong><p>Validating API, Qdrant, RAG chunks, auth and roles.</p></div></div>`;
   try {
     const [readyRes, rolesRes] = await Promise.all([fetch("/deployment/readiness"), fetch("/auth/roles")]);
     const ready = await readyRes.json(); const roles = await rolesRes.json();
     if (!readyRes.ok) throw new Error(ready.detail || `HTTP ${readyRes.status}`);
-    messagesEl.innerHTML = `<div class="empty-state"><strong>Deployment readiness</strong><pre>${escapeHtml(JSON.stringify(ready, null, 2))}</pre><strong>Roles</strong><pre>${escapeHtml(JSON.stringify(roles, null, 2))}</pre><p>Ops files added: Dockerfile, docker-compose.yml, Makefile, GitHub Actions eval gate, pytest suite.</p></div>`;
+    const services = [
+      ["API", ready.api, "FastAPI application"],
+      ["Qdrant", ready.qdrant, ready.qdrant_url || "Vector database"],
+      ["RAG chunks", ready.rag_chunks, "Indexed document chunks"],
+      ["Auth", ready.auth_enabled ? "enabled" : "disabled", "Local development mode"],
+    ];
+    const cards = services.map(([name, value, hint]) => {
+      const ok = String(value).toLowerCase() === "ok" || Number(value) > 0 || value === "disabled";
+      return `<article class="ops-service-card ${ok ? "ok" : "warning"}"><div><strong>${escapeHtml(name)}</strong><p>${escapeHtml(String(hint))}</p></div><span>${escapeHtml(String(value))}</span></article>`;
+    }).join("");
+    messagesEl.innerHTML = `<section class="section-dashboard"><div class="scope-banner"><strong>${ready.ready ? "Deployment ready" : "Deployment needs attention"}</strong><span>${escapeHtml(ready.qdrant_hint || "Use docker compose ps and scripts/check_qdrant.py for diagnostics.")}</span></div><div class="ops-grid">${cards}</div><div class="eval-detail"><h3>Roles</h3><pre>${escapeHtml(JSON.stringify(roles, null, 2))}</pre><h3>Raw readiness payload</h3><pre>${escapeHtml(JSON.stringify(ready, null, 2))}</pre></div></section>`;
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ops error</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
@@ -1223,6 +1445,172 @@ async function redactTextFromForm() {
   messagesEl.innerHTML = `<div class="empty-state"><strong>Redacted output</strong><pre>${escapeHtml(data.redacted || "")}</pre></div>`;
 }
 
+
+async function loadWizardSessions() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Loading wizard sessions...</strong></div>`;
+  try {
+    const response = await fetch("/wizard/sessions?limit=50");
+    const sessions = await response.json();
+    if (!response.ok) throw new Error(sessions.detail || `HTTP ${response.status}`);
+    if (wizardSessionSelectEl) {
+      wizardSessionSelectEl.innerHTML = sessions.map((item) => `<option value="${escapeHtml(item.session_id)}">${escapeHtml(item.title || item.system_name || item.session_id)} · ${escapeHtml(item.status || "draft")}</option>`).join("");
+      if (state.currentWizardSessionId) wizardSessionSelectEl.value = state.currentWizardSessionId;
+      else if (sessions.length) state.currentWizardSessionId = sessions[0].session_id;
+    }
+    if (!sessions.length) {
+      renderWizardWelcome();
+      return;
+    }
+    await openWizardSession(state.currentWizardSessionId || sessions[0].session_id);
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard error</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+function renderWizardWelcome() {
+  messagesEl.innerHTML = `
+    <div class="landing-grid">
+      <article class="landing-card hero-card"><span class="kicker">Guided enterprise workflow</span><h2>Assessment Wizard</h2><p>Create a realistic AI-system case, run the agent, verify evidence, submit human review, generate a report and finish with an auditable session.</p></article>
+      <article class="landing-card"><strong>1. Profile</strong><p>Describe the AI system, owner, users, data and deployment context.</p></article>
+      <article class="landing-card"><strong>2. Scope</strong><p>Choose jurisdiction, documents and retrieval parameters.</p></article>
+      <article class="landing-card"><strong>3. Assess</strong><p>The agent calls tools, searches Qdrant and creates a structured risk assessment.</p></article>
+      <article class="landing-card"><strong>4. Review & export</strong><p>Create human review, generate a report and finalize the record.</p></article>
+    </div>`;
+}
+
+async function openWizardSession(sessionId) {
+  if (!sessionId) { renderWizardWelcome(); return; }
+  const response = await fetch(`/wizard/sessions/${encodeURIComponent(sessionId)}`);
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  state.currentWizardSessionId = session.session_id;
+  if (wizardSessionSelectEl) wizardSessionSelectEl.value = session.session_id;
+  renderWizardSession(session);
+}
+
+function renderWizardSession(session) {
+  const steps = ["profile", "scope", "analysis", "evidence", "review", "report", "complete"];
+  const labels = { profile: "Profile", scope: "Scope", analysis: "Analysis", evidence: "Evidence", review: "Review", report: "Report", complete: "Complete" };
+  const completed = new Set(session.completed_steps || []);
+  const current = session.current_step || "profile";
+  const stepHtml = steps.map((step, index) => {
+    const cls = completed.has(step) ? "ok" : step === current ? "pending" : "idle";
+    return `<div class="step-card ${cls}"><div class="step-index">${index + 1}</div><div><strong>${labels[step]}</strong><small>${step === current ? "current" : completed.has(step) ? "done" : "waiting"}</small></div></div>`;
+  }).join("");
+  const analysis = session.analysis || {};
+  const assessment = analysis.assessment || {};
+  const review = session.review || {};
+  const report = session.report || {};
+  const profile = session.profile || {};
+  const scope = session.scope || {};
+  messagesEl.innerHTML = `
+    <article class="message assistant wizard-session-card">
+      <div class="message-header"><strong>${escapeHtml(session.title || "Assessment wizard")}</strong><small>${escapeHtml(session.status || "draft")}</small></div>
+      <div class="message-content">
+        <h2>${escapeHtml(profile.name || "Untitled AI system")}</h2>
+        <p>${escapeHtml(profile.description || profile.purpose || "No description yet.")}</p>
+        <div class="step-flow wizard-flow">${stepHtml}</div>
+        <div class="metric-grid compact-metrics">
+          <article class="metric-card"><span>Risk</span><strong>${escapeHtml(assessment.risk_level || "not run")}</strong><small>confidence ${escapeHtml(String(assessment.confidence ?? "n/a"))}</small></article>
+          <article class="metric-card"><span>Sources</span><strong>${escapeHtml(String((analysis.sources || []).length))}</strong><small>${escapeHtml(scope.retrieval_mode || "hybrid")} retrieval</small></article>
+          <article class="metric-card"><span>Review</span><strong>${escapeHtml(review.status || "not created")}</strong><small>${escapeHtml(review.review_id || "")}</small></article>
+          <article class="metric-card"><span>Report</span><strong>${escapeHtml(report.format || "not generated")}</strong><small>${escapeHtml(report.report_id || "")}</small></article>
+        </div>
+        <div class="filter-tags">
+          <span>session: ${escapeHtml(session.session_id)}</span>
+          ${session.project_id ? `<span>project: ${escapeHtml(session.project_id)}</span>` : ""}
+          ${analysis.trace_id ? `<span>trace: ${escapeHtml(analysis.trace_id)}</span><button class="tiny trace-open-inline" data-trace-id="${escapeHtml(analysis.trace_id)}" type="button">Open trace</button>` : ""}
+          ${report.report_id ? `<a class="tiny" href="/reports/${encodeURIComponent(report.report_id)}/download" target="_blank" rel="noreferrer">Download report</a>` : ""}
+        </div>
+        <h3>Scope</h3>
+        <p>${escapeHtml(scope.question || "No question configured.")}</p>
+        ${(analysis.sources || []).length ? `<h3>Evidence preview</h3><div class="sources">${(analysis.sources || []).slice(0, 3).map(renderSourceCard).join("")}</div>` : ""}
+      </div>
+    </article>`;
+}
+
+async function createWizardSessionFromForm() {
+  const payload = {
+    name: document.getElementById("wizardName")?.value || "Untitled AI system",
+    purpose: document.getElementById("wizardPurpose")?.value || "",
+    description: document.getElementById("wizardDescription")?.value || "",
+    owner: document.getElementById("wizardOwner")?.value || "",
+    users: document.getElementById("wizardUsers")?.value || "",
+    data_categories: document.getElementById("wizardDataCategories")?.value || "",
+    deployment_context: document.getElementById("wizardDeploymentContext")?.value || "",
+    risk_notes: document.getElementById("wizardRiskNotes")?.value || "",
+    question: document.getElementById("wizardQuestion")?.value || "Assess this AI system under AI governance obligations.",
+    jurisdiction_code: document.getElementById("wizardJurisdictionCode")?.value || "",
+    source_id: document.getElementById("wizardSourceId")?.value || "",
+    category: document.getElementById("wizardCategory")?.value || "",
+    topic: document.getElementById("wizardTopic")?.value || "",
+    create_project: true,
+  };
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Creating wizard session...</strong><p>Saving project memory and assessment scope.</p></div></div>`;
+  const response = await fetch("/wizard/sessions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  state.currentWizardSessionId = session.session_id;
+  await loadWizardSessions();
+}
+
+async function runWizardAssessment() {
+  const id = state.currentWizardSessionId || wizardSessionSelectEl?.value;
+  if (!id) { renderWizardWelcome(); return; }
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Running guided assessment...</strong><p>Input guardrails → retrieval → structured assessment → human review decision.</p></div></div>`;
+  const response = await fetch(`/wizard/sessions/${encodeURIComponent(id)}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  state.currentWizardSessionId = session.session_id;
+  renderWizardSession(session);
+}
+
+async function createWizardReview() {
+  const id = state.currentWizardSessionId || wizardSessionSelectEl?.value;
+  if (!id) return;
+  const response = await fetch(`/wizard/sessions/${encodeURIComponent(id)}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewer: "AI governance reviewer", notes: "Created from the Assessment Wizard UI." }) });
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  renderWizardSession(session);
+}
+
+async function createWizardReport() {
+  const id = state.currentWizardSessionId || wizardSessionSelectEl?.value;
+  if (!id) return;
+  const response = await fetch(`/wizard/sessions/${encodeURIComponent(id)}/report`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format: "md", title: "AI Governance Assessment Report" }) });
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  renderWizardSession(session);
+}
+
+async function finalizeWizardSession() {
+  const id = state.currentWizardSessionId || wizardSessionSelectEl?.value;
+  if (!id) return;
+  const response = await fetch(`/wizard/sessions/${encodeURIComponent(id)}/finalize`, { method: "POST" });
+  const session = await response.json();
+  if (!response.ok) throw new Error(session.detail || `HTTP ${response.status}`);
+  renderWizardSession(session);
+}
+
+async function loadDeploymentReadiness() {
+  messagesEl.innerHTML = `<div class="empty-state"><strong>Checking deployment readiness...</strong></div>`;
+  try {
+    const response = await fetch("/deployment/readiness");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    const checks = (data.checks || []).map((check) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(check.name)}</strong><span class="status-pill ${check.status === "ok" ? "ok" : "warning"}">${escapeHtml(check.status)}</span></div><p>${escapeHtml(check.detail || "")}</p></article>`).join("");
+    const commands = (data.recommended_commands || []).map((cmd) => `<code>${escapeHtml(cmd)}</code>`).join("");
+    messagesEl.innerHTML = `
+      <div class="landing-grid">
+        <article class="landing-card hero-card"><span class="kicker">Production deployment</span><h2>${data.ready ? "Ready for release checks" : "Readiness warnings found"}</h2><p>Use this page before publishing the workbench or recording a portfolio demo.</p><div class="filter-tags">${commands}</div></article>
+      </div>
+      <div class="trace-grid">${checks}</div>
+      <article class="message assistant"><div class="message-header"><strong>Safe configuration snapshot</strong><small>redacted</small></div><div class="message-content"><pre>${escapeHtml(JSON.stringify(data.safe_config || {}, null, 2))}</pre></div></article>`;
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Deployment readiness error</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
 composerEl.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.isLoading) return;
@@ -1236,7 +1624,8 @@ composerEl.addEventListener("submit", async (event) => {
   try {
     if (state.mode === "agent") await sendAgentAnalysis(question);
     else if (state.mode === "rag") await sendRagQuestion(question);
-    else await sendNormalChat(question);
+    else if (state.mode === "chat") await sendNormalChat(question);
+    else await sendPageAssistantQuestion(question);
   } catch (error) { appendMessage({ role: "assistant", content: error.message, meta: "Error", mode: state.mode, isError: true }); }
   finally { if (processingEl) processingEl.remove(); setLoading(false); inputEl.focus(); }
 });
@@ -1261,6 +1650,11 @@ if (deleteConversationButton) deleteConversationButton.addEventListener("click",
 });
 
 document.addEventListener("click", (event) => {
+  const targetButton = event.target.closest(".inline-action");
+  if (targetButton && targetButton.dataset.targetMode) {
+    setMode(targetButton.dataset.targetMode);
+    return;
+  }
   const button = event.target.closest(".trace-open-inline");
   if (button && button.dataset.traceId) {
     setMode("traces");
@@ -1301,6 +1695,15 @@ uploadControlsEl.addEventListener("submit", async (event) => {
 if (clearFiltersButton) clearFiltersButton.addEventListener("click", () => { clearAllFilters(); });
 filters.source_id.addEventListener("change", () => { if (filters.source_id.value.trim()) clearMetadataFiltersExceptSource(); });
 
+
+if (wizardSessionSelectEl) wizardSessionSelectEl.addEventListener("change", () => openWizardSession(wizardSessionSelectEl.value).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshWizardButton) refreshWizardButton.addEventListener("click", loadWizardSessions);
+if (createWizardButton) createWizardButton.addEventListener("click", () => createWizardSessionFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard create error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (runWizardButton) runWizardButton.addEventListener("click", () => runWizardAssessment().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard run error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (wizardReviewButton) wizardReviewButton.addEventListener("click", () => createWizardReview().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard review error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (wizardReportButton) wizardReportButton.addEventListener("click", () => createWizardReport().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard report error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (wizardFinalizeButton) wizardFinalizeButton.addEventListener("click", () => finalizeWizardSession().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard finalize error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshDeploymentButton) refreshDeploymentButton.addEventListener("click", loadDeploymentReadiness);
 if (createProjectButton) createProjectButton.addEventListener("click", () => createProjectFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Project error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (refreshProjectsButton) refreshProjectsButton.addEventListener("click", loadProjects);
 if (createReviewButton) createReviewButton.addEventListener("click", () => createReviewFromLatest().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Review error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
@@ -1310,11 +1713,19 @@ if (refreshReportsButton) refreshReportsButton.addEventListener("click", loadRep
 if (createPromptButton) createPromptButton.addEventListener("click", () => createPromptFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Prompt error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (refreshPromptsButton) refreshPromptsButton.addEventListener("click", loadPrompts);
 if (refreshPerformanceButton) refreshPerformanceButton.addEventListener("click", loadPerformance);
+if (performanceScopeEl) performanceScopeEl.addEventListener("change", loadPerformance);
+if (performanceLimitEl) performanceLimitEl.addEventListener("change", loadPerformance);
 if (refreshIngestionButton) refreshIngestionButton.addEventListener("click", loadIngestionJobs);
 if (runMultiAgentButton) runMultiAgentButton.addEventListener("click", runMultiAgentReview);
 if (refreshAuditButton) refreshAuditButton.addEventListener("click", loadAuditLog);
 if (refreshOpsButton) refreshOpsButton.addEventListener("click", loadOpsStatus);
 if (refreshDashboardButton) refreshDashboardButton.addEventListener("click", loadDashboard);
+if (loadDemoButton) loadDemoButton.addEventListener("click", () => loadDemoWorkspace().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Demo load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (loadDemoFromDashboardButton) loadDemoFromDashboardButton.addEventListener("click", () => loadDemoWorkspace().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Demo load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (startAssessmentButton) startAssessmentButton.addEventListener("click", () => setMode("agent"));
+if (startEvidenceButton) startEvidenceButton.addEventListener("click", () => setMode("evidence"));
+if (startEvalsButton) startEvalsButton.addEventListener("click", () => setMode("evals"));
+if (runDbMigrationButton) runDbMigrationButton.addEventListener("click", () => migrateDatabaseFromUi().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Migration error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (loadEvidenceDocsButton) loadEvidenceDocsButton.addEventListener("click", loadEvidenceDocuments);
 if (loadEvidenceChunksButton) loadEvidenceChunksButton.addEventListener("click", () => loadEvidenceChunks());
 if (searchEvidenceButton) searchEvidenceButton.addEventListener("click", searchEvidence);
@@ -1323,6 +1734,20 @@ if (runExperimentButton) runExperimentButton.addEventListener("click", runExperi
 if (refreshExperimentsButton) refreshExperimentsButton.addEventListener("click", loadExperiments);
 if (refreshSecurityButton) refreshSecurityButton.addEventListener("click", loadSecurityConfig);
 if (redactButton) redactButton.addEventListener("click", () => redactTextFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Redaction error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (roleSelectEl) {
+  roleSelectEl.value = getSelectedRole();
+  roleSelectEl.addEventListener("change", () => {
+    localStorage.setItem("agw_role", roleSelectEl.value);
+    applyRoleToUi(roleSelectEl.value);
+    checkHealth();
+  });
+}
+function applyRoleToUi(role) {
+  document.body.dataset.role = role || "admin";
+  const limited = role === "viewer";
+  [createProjectButton, createReviewButton, createReportButton, createPromptButton, runEvalsButton, runExperimentButton].forEach((button) => { if (button) button.disabled = limited; });
+}
+applyRoleToUi(getSelectedRole());
 
 if (runEvalsButton) runEvalsButton.addEventListener("click", runEvaluations);
 if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluationDashboard);
@@ -1330,7 +1755,7 @@ if (exportEvalJsonButton) exportEvalJsonButton.addEventListener("click", () => d
 if (exportEvalCsvButton) exportEvalCsvButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "csv"));
 if (exportEvalMdButton) exportEvalMdButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "md"));
 
-setMode("agent");
+setMode("home");
 checkHealth();
 loadMetadataOptions();
 initConversations();

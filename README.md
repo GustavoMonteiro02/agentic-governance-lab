@@ -729,3 +729,27 @@ It includes architecture diagrams, RAG flow, agent orchestration, tool/MCP expla
 ## Latest enterprise explainability features
 
 See `docs/13_enterprise_explainability_features.md` for PostgreSQL-ready persistence, dashboard, Evidence Explorer, better citations, claim-level verification, Experiment Lab, streaming/security improvements.
+
+
+## Latest demo-ready enterprise improvements
+
+See `docs/16_demo_ready_enterprise_features.md` for the latest additions: better citations, retrieval metrics, streaming steps, Alembic migrations, role-aware UI, demo workspace seed data, and the new Start Here landing page.
+
+## Guided assessment and production deployment
+
+This version includes an **Assessment Wizard** and production deployment profile.
+
+- Open **Assessment Wizard** in the UI to run the complete governance journey: profile → scope → agent assessment → evidence → review → report → finalize.
+- Use `docker-compose.prod.yml`, `.env.production.example`, and the Makefile production commands for a deployment-style setup.
+
+Useful commands:
+
+```bash
+cp .env.production.example .env.production
+make prod-up
+make prod-migrate
+make prod-check
+make prod-eval-gate
+```
+
+Detailed notes: `docs/17_assessment_wizard_and_production_deployment.md`.

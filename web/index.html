@@ -7,60 +7,148 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
-    <main class="app-shell">
-      <section class="hero">
-        <div>
-          <p class="eyebrow">Agentic AI Portfolio Project</p>
-          <h1>AI Governance Agent Workbench</h1>
-          <p class="subtitle">
-            LangGraph-style agent orchestration, tool calling, Qdrant hybrid retrieval, guardrails,
-            human review, tracing, uploads, and structured AI-system assessments.
-          </p>
-        </div>
-        <div class="status-card">
-          <span class="status-dot" id="statusDot"></span>
+    <div class="enterprise-app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">⬡</div>
           <div>
-            <strong id="statusText">Checking API...</strong>
-            <small id="modelText">/health</small>
+            <strong>AI Governance</strong>
+            <span>Agent Workbench</span>
           </div>
         </div>
-      </section>
 
-      <section class="controls-card">
-        <div class="mode-switch" role="tablist" aria-label="Mode">
-          <button class="mode-button active" data-mode="agent" type="button">Agent Workbench</button>
-          <button class="mode-button" data-mode="rag" type="button">RAG Chat</button>
-          <button class="mode-button" data-mode="chat" type="button">Normal Chat</button>
-          <button class="mode-button" data-mode="upload" type="button">Upload Docs</button>
-          <button class="mode-button" data-mode="traces" type="button">Traces</button>
-          <button class="mode-button" data-mode="evals" type="button">Evaluations</button>
-          <button class="mode-button" data-mode="projects" type="button">Projects</button>
-          <button class="mode-button" data-mode="reviews" type="button">Reviews</button>
-          <button class="mode-button" data-mode="reports" type="button">Reports</button>
-          <button class="mode-button" data-mode="prompts" type="button">Prompts</button>
-          <button class="mode-button" data-mode="performance" type="button">Performance</button>
-          <button class="mode-button" data-mode="ingestion" type="button">Ingestion Jobs</button>
-          <button class="mode-button" data-mode="multiagent" type="button">Multi-Agent</button>
-          <button class="mode-button" data-mode="audit" type="button">Audit Log</button>
-          <button class="mode-button" data-mode="ops" type="button">Ops</button>
-          <button class="mode-button" data-mode="dashboard" type="button">Dashboard</button>
-          <button class="mode-button" data-mode="evidence" type="button">Evidence Explorer</button>
-          <button class="mode-button" data-mode="experiments" type="button">Experiment Lab</button>
-          <button class="mode-button" data-mode="security" type="button">Security</button>
+        <nav class="sidebar-nav" role="tablist" aria-label="Workbench sections">
+          <div class="nav-group">
+            <span class="nav-label">Workspace</span>
+            <button class="mode-button active" data-mode="home" type="button"><span class="nav-icon">⌂</span><span>Start Here</span></button>
+            <button class="mode-button" data-mode="wizard" type="button"><span class="nav-icon">◎</span><span>Assessment Wizard</span></button>
+            <button class="mode-button" data-mode="agent" type="button"><span class="nav-icon">◇</span><span>Agent Workbench</span></button>
+            <button class="mode-button" data-mode="rag" type="button"><span class="nav-icon">⌕</span><span>RAG Chat</span></button>
+            <button class="mode-button" data-mode="chat" type="button"><span class="nav-icon">✦</span><span>Normal Chat</span></button>
+          </div>
+
+          <div class="nav-group">
+            <span class="nav-label">Knowledge</span>
+            <button class="mode-button" data-mode="upload" type="button"><span class="nav-icon">⇧</span><span>Upload Docs</span></button>
+            <button class="mode-button" data-mode="ingestion" type="button"><span class="nav-icon">▤</span><span>Ingestion Jobs</span></button>
+            <button class="mode-button" data-mode="evidence" type="button"><span class="nav-icon">▣</span><span>Evidence Explorer</span></button>
+          </div>
+
+          <div class="nav-group">
+            <span class="nav-label">Governance</span>
+            <button class="mode-button" data-mode="projects" type="button"><span class="nav-icon">◫</span><span>Projects</span></button>
+            <button class="mode-button" data-mode="reviews" type="button"><span class="nav-icon">✓</span><span>Reviews</span></button>
+            <button class="mode-button" data-mode="reports" type="button"><span class="nav-icon">☷</span><span>Reports</span></button>
+            <button class="mode-button" data-mode="multiagent" type="button"><span class="nav-icon">⌘</span><span>Multi-Agent</span></button>
+          </div>
+
+          <div class="nav-group">
+            <span class="nav-label">Observability</span>
+            <button class="mode-button" data-mode="dashboard" type="button"><span class="nav-icon">▦</span><span>Dashboard</span></button>
+            <button class="mode-button" data-mode="performance" type="button"><span class="nav-icon">↗</span><span>Performance</span></button>
+            <button class="mode-button" data-mode="traces" type="button"><span class="nav-icon">∿</span><span>Traces</span></button>
+            <button class="mode-button" data-mode="evals" type="button"><span class="nav-icon">★</span><span>Evaluations</span></button>
+            <button class="mode-button" data-mode="experiments" type="button"><span class="nav-icon">⚗</span><span>Experiment Lab</span></button>
+            <button class="mode-button" data-mode="audit" type="button"><span class="nav-icon">◷</span><span>Audit Log</span></button>
+            <button class="mode-button" data-mode="ops" type="button"><span class="nav-icon">≋</span><span>Ops</span></button>
+            <button class="mode-button" data-mode="deployment" type="button"><span class="nav-icon">⬢</span><span>Deployment</span></button>
+          </div>
+
+          <div class="nav-group">
+            <span class="nav-label">Security</span>
+            <button class="mode-button" data-mode="prompts" type="button"><span class="nav-icon">¶</span><span>Prompts</span></button>
+            <button class="mode-button" data-mode="security" type="button"><span class="nav-icon">盾</span><span>Security</span></button>
+          </div>
+        </nav>
+      </aside>
+
+      <main class="app-main">
+        <header class="topbar">
+          <div class="breadcrumb">Portfolio Project / Agentic AI Platform</div>
+          <div class="topbar-actions">
+            <div class="status-card">
+              <span class="status-dot" id="statusDot"></span>
+              <div>
+                <strong id="statusText">Checking API...</strong>
+                <small id="modelText">/health</small>
+              </div>
+            </div>
+            <label class="role-selector"><span>Role</span><select id="roleSelect"><option value="admin">Admin</option><option value="analyst">Analyst</option><option value="reviewer">Reviewer</option><option value="viewer">Viewer</option></select></label><div class="avatar-pill">GM</div>
+          </div>
+        </header>
+
+        <section class="page-hero">
+          <div class="page-icon" id="pageIcon">◇</div>
+          <div>
+            <p class="eyebrow">AI Governance Agent Workbench</p>
+            <h1 id="pageTitle">Start Here</h1>
+            <p class="subtitle" id="pageSubtitle">Guided demo flow for the AI Governance Agent Workbench.</p>
+          </div>
+        </section>
+
+        <section class="workspace-layout">
+          <section class="controls-card workspace-panel">
+            <div class="conversation-bar session-card" aria-label="Saved chat controls">
+              <div class="session-header">
+                <div class="session-heading">
+                  <span class="session-icon" aria-hidden="true">◷</span>
+                  <div>
+                    <span class="session-kicker">Conversation memory</span>
+                    <strong>Saved chats</strong>
+                  </div>
+                </div>
+                <button class="icon-button" id="refreshConversationsButton" type="button" title="Refresh saved chats" aria-label="Refresh saved chats">↻</button>
+              </div>
+
+              <label class="conversation-picker compact-picker">
+                <span>Active conversation</span>
+                <select id="conversationSelect"></select>
+              </label>
+
+              <div class="session-actions">
+                <button class="secondary session-primary-action" id="newConversationButton" type="button">＋ New chat</button>
+                <button class="secondary danger-button session-danger-action" id="deleteConversationButton" type="button">Delete</button>
+              </div>
+
+              <div class="session-status-line">
+                <span class="session-status-dot" aria-hidden="true"></span>
+                <small id="conversationStatus">Chats are saved locally in data/chats.</small>
+              </div>
+            </div>
+
+            <div class="field-grid" id="homeControls">
+          <div class="field wide"><span>Guided demo workflow</span><p class="helper-text">Use this as the main portfolio entry point: load demo data, inspect the dashboard, run an assessment, review evidence, export a report, then check traces/evaluations.</p></div>
+          <div class="field"><span>Demo data</span><button class="primary" id="loadDemoButton" type="button">Load demo workspace</button></div>
+          <div class="field"><span>Start</span><button class="secondary" id="startAssessmentButton" type="button">Open Agent Workbench</button></div>
+          <div class="field"><span>Evidence</span><button class="secondary" id="startEvidenceButton" type="button">Open Evidence Explorer</button></div>
+          <div class="field"><span>Quality</span><button class="secondary" id="startEvalsButton" type="button">Open Evaluations</button></div>
         </div>
 
-        <div class="conversation-bar">
-          <label class="conversation-picker">
-            <span>Saved chats</span>
-            <select id="conversationSelect"></select>
-          </label>
-          <button class="secondary" id="newConversationButton" type="button">New chat</button>
-          <button class="secondary" id="refreshConversationsButton" type="button">Refresh</button>
-          <button class="secondary danger-button" id="deleteConversationButton" type="button">Delete</button>
-          <small id="conversationStatus">Chats are saved locally in data/chats.</small>
+        <div class="field-grid hidden" id="wizardControls">
+          <div class="field wide"><span>Guided governance assessment</span><p class="helper-text">A full product journey: profile → scope → analysis → evidence verification → human review → report export → audit-ready session.</p></div>
+          <label class="field"><span>Existing wizard sessions</span><select id="wizardSessionSelect"></select></label>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshWizardButton" type="button">Refresh sessions</button></div>
+          <label class="field"><span>System name</span><input id="wizardName" placeholder="Recruitment Screening Assistant" /></label>
+          <label class="field"><span>Owner/team</span><input id="wizardOwner" placeholder="HR / Talent team" /></label>
+          <label class="field wide"><span>Purpose</span><input id="wizardPurpose" placeholder="Scores CVs and recommends candidates for interview" /></label>
+          <label class="field wide"><span>Description</span><textarea id="wizardDescription" rows="3" placeholder="Describe how the system works, users, decisions and deployment context..."></textarea></label>
+          <label class="field"><span>Users</span><input id="wizardUsers" placeholder="Recruiters, hiring managers" /></label>
+          <label class="field"><span>Data categories</span><input id="wizardDataCategories" placeholder="CVs, interview notes, personal data" /></label>
+          <label class="field wide"><span>Deployment context</span><input id="wizardDeploymentContext" placeholder="EU company, internal HR process, candidate ranking" /></label>
+          <label class="field wide"><span>Risk notes</span><input id="wizardRiskNotes" placeholder="Bias, transparency, automated decision-making, GDPR" /></label>
+          <label class="field wide"><span>Assessment question</span><input id="wizardQuestion" value="Assess this AI system under AI governance, AI Act, GDPR and risk-management obligations." /></label>
+          <label class="field"><span>Jurisdiction code</span><input id="wizardJurisdictionCode" placeholder="EU" /></label>
+          <label class="field"><span>Document/source ID</span><input id="wizardSourceId" placeholder="eu_ai_act_2024" /></label>
+          <label class="field"><span>Category</span><input id="wizardCategory" placeholder="law" /></label>
+          <label class="field"><span>Topic</span><input id="wizardTopic" placeholder="high_risk_ai" /></label>
+          <div class="field"><span>1. Create</span><button class="primary" id="createWizardButton" type="button">Create wizard</button></div>
+          <div class="field"><span>2. Analyze</span><button class="secondary" id="runWizardButton" type="button">Run assessment</button></div>
+          <div class="field"><span>3. Review</span><button class="secondary" id="wizardReviewButton" type="button">Create review</button></div>
+          <div class="field"><span>4. Report</span><button class="secondary" id="wizardReportButton" type="button">Generate report</button></div>
+          <div class="field"><span>5. Finish</span><button class="secondary" id="wizardFinalizeButton" type="button">Finalize</button></div>
         </div>
 
-        <div class="field-grid" id="agentControls">
+        <div class="field-grid hidden" id="agentControls">
           <label class="field wide">
             <span>AI system description</span>
             <textarea id="systemDescription" rows="4" placeholder="Example: An AI system that screens job candidates using CV analysis and interview scoring..."></textarea>
@@ -158,12 +246,14 @@
         </div>
 
         <div class="field-grid hidden" id="performanceControls">
-          <div class="field wide"><span>Performance dashboard</span><p class="helper-text">Aggregates local traces by run type and highlights slow runs. Streaming endpoints are available at /rag/chat/stream and /agent/analyze/stream.</p></div>
+          <div class="field wide"><span>Performance dashboard</span><p class="helper-text">Aggregates traces across the full project by default. Change the scope to inspect only the active conversation when debugging one session.</p></div>
+          <label class="field"><span>Statistics scope</span><select id="performanceScope"><option value="all" selected>All project traces</option><option value="conversation">Current saved chat</option></select></label>
+          <label class="field"><span>Trace sample</span><select id="performanceLimit"><option value="50">Last 50</option><option value="200" selected>Last 200</option><option value="500">Last 500</option><option value="1000">Last 1000</option></select></label>
           <div class="field"><span>Refresh</span><button class="secondary" id="refreshPerformanceButton" type="button">Refresh performance</button></div>
         </div>
 
         <div class="field-grid hidden" id="ingestionControls">
-          <div class="field wide"><span>Background ingestion jobs</span><p class="helper-text">Upload documents as background jobs with progress instead of blocking the UI.</p></div>
+          <div class="field wide"><span>Background ingestion jobs</span><p class="helper-text">Upload documents as background jobs with progress instead of blocking the UI. Use the chat panel on this page to ask what a job status means or how to fix failed ingestion.</p></div>
           <div class="field"><span>Refresh</span><button class="secondary" id="refreshIngestionButton" type="button">Refresh jobs</button></div>
         </div>
 
@@ -182,13 +272,22 @@
         <div class="field-grid hidden" id="opsControls">
           <div class="field wide"><span>Deployment & ops readiness</span><p class="helper-text">Check API/Qdrant readiness, auth roles and CI/CD evaluation gate information.</p></div>
           <div class="field"><span>Readiness</span><button class="secondary" id="refreshOpsButton" type="button">Refresh ops status</button></div>
+          <div class="field"><span>Database</span><button class="secondary" id="runDbMigrationButton" type="button">Run migration</button></div>
         </div>
 
 
 
+        <div class="field-grid hidden" id="deploymentControls">
+          <div class="field wide"><span>Production deployment</span><p class="helper-text">Validate deployment readiness, required environment variables, Docker Compose production services and recommended release commands.</p></div>
+          <div class="field"><span>Readiness</span><button class="primary" id="refreshDeploymentButton" type="button">Check deployment</button></div>
+          <div class="field"><span>One-command prod</span><code>make prod-up</code></div>
+          <div class="field"><span>Quality gate</span><code>make prod-eval-gate</code></div>
+        </div>
+
         <div class="field-grid hidden" id="dashboardControls">
           <div class="field wide"><span>Portfolio dashboard</span><p class="helper-text">High-level product view: documents, projects, reviews, traces, reports, evals, audit and recommended demo flow.</p></div>
           <div class="field"><span>Refresh</span><button class="secondary" id="refreshDashboardButton" type="button">Refresh dashboard</button></div>
+          <div class="field"><span>Demo workspace</span><button class="primary" id="loadDemoFromDashboardButton" type="button">Load demo data</button></div>
         </div>
 
         <div class="field-grid hidden" id="evidenceControls">
@@ -243,20 +342,22 @@
           </div>
         </div>
 
-      </section>
 
-      <section class="chat-card">
-        <div class="messages" id="messages" aria-live="polite"></div>
-        <form class="composer" id="composer">
-          <textarea id="questionInput" rows="3" placeholder="Describe an AI system or ask a governance question..." required></textarea>
-          <div class="composer-actions">
-            <button class="secondary" id="clearButton" type="button">Clear view</button>
-            <button class="primary" id="sendButton" type="submit">Send</button>
-          </div>
-        </form>
+          </section>
 
-      </section>
-    </main>
+          <section class="chat-card workspace-panel">
+            <div class="messages" id="messages" aria-live="polite"></div>
+            <form class="composer" id="composer">
+              <textarea id="questionInput" rows="3" placeholder="Describe an AI system or ask a governance question..." required></textarea>
+              <div class="composer-actions">
+                <button class="secondary" id="clearButton" type="button">Clear view</button>
+                <button class="primary" id="sendButton" type="submit">Send</button>
+              </div>
+            </form>
+          </section>
+        </section>
+      </main>
+    </div>
 
     <template id="messageTemplate">
       <article class="message">

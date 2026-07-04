@@ -5,6 +5,7 @@ from src.providers.gemini_provider import GeminiProvider
 from src.rag.chunking import split_text
 from src.rag.loaders import SourceDownloadError, download_source, extract_text, load_sources
 from src.rag.vector_store import QdrantVectorStore
+from src.citations.enricher import extract_legal_reference
 
 
 PAGE_PATTERN = re.compile(r"\[Page\s+(\d+)\]")
@@ -82,6 +83,7 @@ def main() -> None:
             chunk_metadata = dict(metadata)
             chunk_metadata["page_start"] = page_start
             chunk_metadata["page_end"] = page_end
+            chunk_metadata.update({key: value for key, value in extract_legal_reference(chunk).items() if value})
 
             store.add_chunk(
                 source_id=source["id"],

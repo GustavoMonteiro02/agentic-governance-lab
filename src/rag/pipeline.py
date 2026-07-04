@@ -237,12 +237,13 @@ Context:
                 f"reranker_score={result.get('reranker_score', 0.0):.4f} | "
                 f"retrieval_sources={', '.join(result.get('retrieval_sources') or [])}"
             )
+            enriched_result = enrich_source_citation(dict(result))
+            citation_line = enriched_result.get("citation") or f"{result['title']} | chunk {result['chunk_index']}"
             context_blocks.append(
-                f"[{source_label}] {result['title']} | chunk {result['chunk_index']}\n"
+                f"[{source_label}] {citation_line}\n"
                 f"Scores: {score_line}\n"
                 f"Metadata: {metadata_line}\n\n{result['text']}"
             )
-            enriched_result = enrich_source_citation(dict(result))
             sources.append(
                 {
                     "label": source_label,
@@ -259,6 +260,7 @@ Context:
                     "year": result.get("year"),
                     "page_start": result.get("page_start"),
                     "page_end": result.get("page_end"),
+                    "chapter": enriched_result.get("chapter"),
                     "language": result.get("language"),
                     "legal_status": result.get("legal_status"),
                     "topics": result.get("topics") or [],

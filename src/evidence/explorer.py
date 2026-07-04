@@ -66,6 +66,28 @@ class EvidenceExplorer:
             "chunks": [self._visible_chunk(item) for item in results],
         }
 
+    def chunk_detail(self, source_id: str, chunk_index: int, window: int = 1) -> Dict[str, Any]:
+        """Return a selected chunk plus neighboring context for RAG debugging."""
+        chunks = self.list_chunks(source_id=source_id, limit=5000)
+        selected = None
+        neighbors = []
+        for item in chunks:
+            idx = int(item.get("chunk_index") or 0)
+            if idx == chunk_index:
+                selected = item
+            if abs(idx - chunk_index) <= max(0, int(window)):
+                neighbors.append(item)
+        if selected is None:
+            return {"source_id": source_id, "chunk_index": chunk_index, "found": False, "neighbors": []}
+        return {
+            "source_id": source_id,
+            "chunk_index": chunk_index,
+            "found": True,
+            "selected": selected,
+            "neighbors": sorted(neighbors, key=lambda item: int(item.get("chunk_index") or 0)),
+            "explainability_note": "Neighbor chunks help verify whether the selected evidence was retrieved with enough surrounding context.",
+        }
+
     def _visible_chunk(self, item: Dict[str, Any]) -> Dict[str, Any]:
         enriched = enrich_source_citation(dict(item))
         text = enriched.get("text") or ""
@@ -77,6 +99,7 @@ class EvidenceExplorer:
             "chunk_index": enriched.get("chunk_index"),
             "page_start": enriched.get("page_start"),
             "page_end": enriched.get("page_end"),
+            "chapter": enriched.get("chapter"),
             "section_heading": enriched.get("section_heading"),
             "article": enriched.get("article"),
             "citation": enriched.get("citation"),

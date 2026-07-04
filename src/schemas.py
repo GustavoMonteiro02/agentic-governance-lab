@@ -277,3 +277,49 @@ class PromptCreateRequest(BaseModel):
 class PromptActivateRequest(BaseModel):
     name: str = Field(min_length=1)
     version: str = Field(min_length=1)
+
+
+class WizardSessionCreateRequest(BaseModel):
+    title: Optional[str] = None
+    name: str = Field(default="Untitled AI system")
+    purpose: Optional[str] = None
+    description: Optional[str] = None
+    owner: Optional[str] = None
+    users: Optional[str] = None
+    data_categories: Optional[str] = None
+    deployment_context: Optional[str] = None
+    risk_notes: Optional[str] = None
+    question: Optional[str] = None
+    jurisdiction_code: Optional[str] = None
+    source_id: Optional[str] = None
+    category: Optional[str] = None
+    topic: Optional[str] = None
+    top_k: int = Field(default=5, ge=1, le=10)
+    candidate_k: int = Field(default=30, ge=1, le=80)
+    retrieval_mode: RetrievalMode = "hybrid"
+    create_project: bool = True
+
+
+class WizardSessionUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    status: Optional[str] = None
+    current_step: Optional[str] = None
+    profile: Dict[str, Any] = Field(default_factory=dict)
+    scope: Dict[str, Any] = Field(default_factory=dict)
+
+
+class WizardRunRequest(BaseModel):
+    question: Optional[str] = None
+    top_k: Optional[int] = Field(default=None, ge=1, le=10)
+    candidate_k: Optional[int] = Field(default=None, ge=1, le=80)
+    retrieval_mode: Optional[RetrievalMode] = None
+
+
+class WizardReviewRequest(BaseModel):
+    reviewer: str = "AI governance / legal / compliance reviewer"
+    notes: Optional[str] = None
+
+
+class WizardReportRequest(BaseModel):
+    title: str = "AI Governance Assessment Report"
+    format: Literal["md", "json", "csv"] = "md"

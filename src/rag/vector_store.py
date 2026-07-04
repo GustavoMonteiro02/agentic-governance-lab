@@ -2,6 +2,7 @@ import math
 import re
 import uuid
 from collections import Counter
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from qdrant_client import QdrantClient
@@ -57,8 +58,14 @@ class QdrantVectorStore:
     def __init__(self) -> None:
         self.collection_name = settings.qdrant_collection_name
         self.vector_size = settings.embedding_dimensionality
+        # Local development uses localhost, but the API container must use the
+        # Docker Compose service name. This guard prevents the common
+        # "connection refused localhost:6333" issue when running in Docker.
+        self.qdrant_url = settings.qdrant_url
+        if Path("/.dockerenv").exists() and "localhost" in self.qdrant_url:
+            self.qdrant_url = "http://qdrant:6333"
         self.client = QdrantClient(
-            url=settings.qdrant_url,
+            url=self.qdrant_url,
             api_key=settings.qdrant_api_key or None,
             timeout=settings.qdrant_timeout_seconds,
         )
@@ -332,6 +339,9 @@ class QdrantVectorStore:
             "year": payload.get("year"),
             "page_start": payload.get("page_start"),
             "page_end": payload.get("page_end"),
+            "chapter": payload.get("chapter"),
+            "article": payload.get("article"),
+            "section_heading": payload.get("section_heading"),
             "language": payload.get("language"),
             "official": payload.get("official"),
             "legal_status": payload.get("legal_status"),

@@ -12,3 +12,5 @@ python-multipart>=0.0.9
 langgraph>=0.2.60,<1.0.0
 SQLAlchemy>=2.0.0
 psycopg[binary]>=3.2.0
+
+Alembic>=1.13.0

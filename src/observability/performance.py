@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Set
 
 from src.observability.tracing import TraceLogger
 
@@ -9,8 +9,10 @@ class PerformanceAnalytics:
     def __init__(self, trace_logger: TraceLogger) -> None:
         self.trace_logger = trace_logger
 
-    def summary(self, limit: int = 200) -> Dict[str, Any]:
+    def summary(self, limit: int = 200, trace_ids: Optional[Set[str]] = None, scope_label: str = "All project traces") -> Dict[str, Any]:
         traces = self.trace_logger.list_traces(limit=limit)
+        if trace_ids is not None:
+            traces = [trace for trace in traces if trace.get("run_id") in trace_ids]
         completed = [trace for trace in traces if isinstance(trace.get("duration_ms"), int)]
         by_type: Dict[str, Dict[str, Any]] = {}
         for trace in completed:
@@ -31,5 +33,7 @@ class PerformanceAnalytics:
             "avg_duration_ms": round(total_duration / len(completed), 1) if completed else 0,
             "by_type": by_type,
             "slowest_runs": slowest,
+            "scope_label": scope_label,
+            "scope_trace_ids": len(trace_ids) if trace_ids is not None else None,
             "note": "Token/cost values are intentionally estimates until provider usage metadata is wired in.",
         }

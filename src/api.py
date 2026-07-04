@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Set
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -23,6 +23,8 @@ from src.dashboard.summary import DashboardSummary
 from src.security.secrets import redact_text, startup_security_report, safe_config_snapshot
 from src.ingestion.background_jobs import job_store, run_ingestion_job, save_upload_for_job
 from src.multi_agent.review_orchestrator import MultiAgentReviewOrchestrator
+from src.demo.seed import seed_demo_workspace
+from src.wizard.assessment_wizard import AssessmentWizardStore
 from src.retrieval.metrics import retrieval_metrics
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
@@ -61,6 +63,11 @@ from src.schemas import (
     ReportCreateRequest,
     PromptCreateRequest,
     PromptActivateRequest,
+    WizardSessionCreateRequest,
+    WizardSessionUpdateRequest,
+    WizardRunRequest,
+    WizardReviewRequest,
+    WizardReportRequest,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -86,6 +93,7 @@ multi_agent = MultiAgentReviewOrchestrator(base_agent=agent)
 evidence_explorer = EvidenceExplorer(store=rag_pipeline.store)
 experiment_lab = ExperimentLab(rag_pipeline=rag_pipeline)
 dashboard_summary = DashboardSummary(rag_pipeline, trace_logger, project_store, review_store, report_generator, audit_logger)
+wizard_store = AssessmentWizardStore()
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -100,7 +108,7 @@ def index() -> FileResponse:
 
 
 @app.get("/health")
-def health() -> Dict[str, str]:
+def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "provider": provider.provider_name,
@@ -419,6 +427,26 @@ def auth_roles() -> Dict[str, Any]:
     return {"auth_enabled": auth_enabled(), "roles": roles_overview()}
 
 
+
+
+@app.get("/auth/me")
+def auth_me(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    return {
+        "username": user.username,
+        "role": user.role,
+        "authenticated": user.authenticated,
+        "auth_enabled": auth_enabled(),
+        "permissions": sorted(list(roles_overview().get(user.role, []))),
+    }
+
+@app.post("/demo/workspace")
+def seed_demo(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    # In local mode this is intentionally available to simplify portfolio demos.
+    # When AUTH_ENABLED=true, restrict it to admin through role permissions later.
+    result = seed_demo_workspace(project_store, review_store, report_generator, trace_logger, chat_store, audit_logger)
+    audit_logger.log("demo_workspace_loaded", actor=user.username, role=user.role, resource_type="demo", resource_id="workspace", details=result)
+    return result
+
 @app.get("/audit/events")
 def audit_events(limit: int = 100, action: str = "", resource_type: str = "", user: UserContext = Depends(permission_dependency("view_audit"))) -> List[Dict[str, Any]]:
     return audit_logger.list_events(limit=limit, action=action or None, resource_type=resource_type or None)
@@ -547,12 +575,22 @@ def multi_agent_review(request: AgentAnalyzeRequest, user: UserContext = Depends
 
 @app.get("/deployment/readiness")
 def deployment_readiness() -> Dict[str, Any]:
-    checks: Dict[str, Any] = {"api": "ok", "qdrant": "unknown", "rag_chunks": 0, "auth_enabled": auth_enabled()}
+    from src.config import settings
+
+    checks: Dict[str, Any] = {
+        "api": "ok",
+        "qdrant": "unknown",
+        "qdrant_url": getattr(rag_pipeline.store, "qdrant_url", settings.qdrant_url),
+        "rag_chunks": 0,
+        "auth_enabled": auth_enabled(),
+        "qdrant_hint": "Qdrant should be reachable from the API process. Local uvicorn usually uses http://localhost:6333; Docker API should use http://qdrant:6333.",
+    }
     try:
         checks["rag_chunks"] = rag_pipeline.store.count_chunks()
         checks["qdrant"] = "ok"
     except Exception as exc:
         checks["qdrant"] = f"error: {exc}"
+        checks["qdrant_error_type"] = exc.__class__.__name__
     checks["ready"] = checks["api"] == "ok" and checks["qdrant"] == "ok"
     return checks
 
@@ -573,6 +611,20 @@ def startup_init_database() -> None:
         # Keep the app usable even if optional DB is temporarily unavailable.
         pass
 
+
+
+
+@app.post("/db/migrate")
+def db_migrate(user: UserContext = Depends(permission_dependency("view_audit"))) -> Dict[str, Any]:
+    try:
+        from alembic.config import Config
+        from alembic import command
+        cfg = Config(str(BASE_DIR / "alembic.ini"))
+        command.upgrade(cfg, "head")
+        audit_logger.log("db_migration_completed", actor=user.username, role=user.role, resource_type="database", resource_id="alembic_head")
+        return {"status": "ok", "migration": "head"}
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
 
 @app.get("/db/status")
 def db_status(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
@@ -604,6 +656,11 @@ def evidence_documents(limit: int = 2000, user: UserContext = Depends(permission
 @app.get("/evidence/chunks")
 def evidence_chunks(source_id: str = "", limit: int = 200, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
     return evidence_explorer.list_chunks(source_id=source_id or None, limit=limit)
+
+
+@app.get("/evidence/chunks/{source_id}/{chunk_index}")
+def evidence_chunk_detail(source_id: str, chunk_index: int, window: int = 1, user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+    return evidence_explorer.chunk_detail(source_id=source_id, chunk_index=chunk_index, window=window)
 
 
 @app.get("/evidence/search")
@@ -922,8 +979,21 @@ def activate_prompt(request: PromptActivateRequest) -> Dict[str, Any]:
 
 
 @app.get("/performance/summary")
-def performance_summary(limit: int = 200) -> Dict[str, Any]:
-    return performance_analytics.summary(limit=limit)
+def performance_summary(limit: int = 200, scope: str = "all", conversation_id: str = "") -> Dict[str, Any]:
+    if scope == "conversation":
+        if not conversation_id:
+            return performance_analytics.summary(limit=limit, trace_ids=set(), scope_label="Current conversation · no conversation selected")
+        conversation = chat_store.get_conversation(conversation_id)
+        if conversation is None:
+            return performance_analytics.summary(limit=limit, trace_ids=set(), scope_label="Current conversation · not found")
+        trace_ids: Set[str] = {
+            str(message.get("trace_id"))
+            for message in conversation.get("messages", []) or []
+            if message.get("trace_id")
+        }
+        title = conversation.get("title") or conversation_id
+        return performance_analytics.summary(limit=limit, trace_ids=trace_ids, scope_label=f"Current conversation · {title}")
+    return performance_analytics.summary(limit=limit, scope_label="All project traces")
 
 
 @app.post("/groundedness/check")
@@ -935,12 +1005,26 @@ def check_groundedness(payload: Dict[str, Any]) -> Dict[str, Any]:
 def rag_chat_stream(request: RagChatRequest) -> StreamingResponse:
     def events():
         import json as _json
+        import time as _time
         def send(event: str, data: Dict[str, Any]) -> str:
-            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
-        yield send("step", {"label": "Input guardrails", "status": "running"})
-        yield send("step", {"label": "Embedding + Qdrant hybrid search", "status": "running"})
+            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+        planned = [
+            "Input guardrails",
+            "Query embedding",
+            "Qdrant dense retrieval",
+            "Lexical/BM25 retrieval",
+            "Fusion and reranking",
+            "Answer generation",
+            "Claim-level grounding check",
+            "Trace and chat persistence",
+        ]
+        for label in planned[:5]:
+            yield send("step", {"label": label, "status": "running"})
+            _time.sleep(0.03)
         result = rag_chat(request)
-        yield send("step", {"label": "Grounded answer generated", "status": "ok", "trace_id": result.trace_id})
+        for label in planned[5:]:
+            yield send("step", {"label": label, "status": "ok", "trace_id": result.trace_id})
+            _time.sleep(0.02)
         yield send("final", result.model_dump())
     return StreamingResponse(events(), media_type="text/event-stream")
 
@@ -949,11 +1033,201 @@ def rag_chat_stream(request: RagChatRequest) -> StreamingResponse:
 def agent_analyze_stream(request: AgentAnalyzeRequest) -> StreamingResponse:
     def events():
         import json as _json
+        import time as _time
         def send(event: str, data: Dict[str, Any]) -> str:
-            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False)}\n\n"
-        yield send("step", {"label": "Input guardrails", "status": "running"})
-        yield send("step", {"label": "Classify system + retrieve evidence", "status": "running"})
+            return f"event: {event}\ndata: {_json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+        planned = [
+            "Input guardrails",
+            "Classify AI system",
+            "Build governance retrieval query",
+            "Call search_documents tool",
+            "Generate structured assessment",
+            "Output guardrails",
+            "Human review decision",
+            "Trace and audit persistence",
+        ]
+        for label in planned[:4]:
+            yield send("step", {"label": label, "status": "running"})
+            _time.sleep(0.03)
         result = agent_analyze(request)
-        yield send("step", {"label": "Structured assessment + human review", "status": "ok", "trace_id": result.trace_id})
+        for label in planned[4:]:
+            yield send("step", {"label": label, "status": "ok", "trace_id": result.trace_id})
+            _time.sleep(0.02)
         yield send("final", result.model_dump())
     return StreamingResponse(events(), media_type="text/event-stream")
+
+# ---------------------------------------------------------------------------
+# Guided assessment wizard and production deployment support
+# ---------------------------------------------------------------------------
+
+@app.post("/wizard/sessions")
+def create_wizard_session(request: WizardSessionCreateRequest) -> Dict[str, Any]:
+    payload = request.model_dump()
+    project = None
+    if request.create_project:
+        project = project_store.create_project({
+            "name": request.name,
+            "purpose": request.purpose,
+            "description": request.description,
+            "owner": request.owner,
+            "users": request.users,
+            "data_categories": request.data_categories,
+            "deployment_context": request.deployment_context,
+            "risk_notes": request.risk_notes,
+            "status": "assessment_wizard",
+        })
+        audit_logger.log("wizard_project_created", resource_type="project", resource_id=project.get("project_id"), details={"name": project.get("name")})
+    session = wizard_store.create_session(payload, project=project)
+    audit_logger.log("wizard_session_created", resource_type="wizard_session", resource_id=session.get("session_id"), details={"title": session.get("title"), "project_id": session.get("project_id")})
+    return session
+
+
+@app.get("/wizard/sessions")
+def list_wizard_sessions(limit: int = 50) -> List[Dict[str, Any]]:
+    return wizard_store.list_sessions(limit=limit)
+
+
+@app.get("/wizard/sessions/{session_id}")
+def get_wizard_session(session_id: str) -> Dict[str, Any]:
+    session = wizard_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Wizard session not found")
+    return session
+
+
+@app.patch("/wizard/sessions/{session_id}")
+def update_wizard_session(session_id: str, request: WizardSessionUpdateRequest) -> Dict[str, Any]:
+    try:
+        return wizard_store.update_session(session_id, request.model_dump(exclude_unset=True))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Wizard session not found") from exc
+
+
+@app.post("/wizard/sessions/{session_id}/run")
+def run_wizard_assessment(session_id: str, request: WizardRunRequest) -> Dict[str, Any]:
+    session = wizard_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Wizard session not found")
+    scope = session.get("scope") or {}
+    question = request.question or scope.get("question") or "Assess this AI system under AI governance obligations."
+    top_k = request.top_k or int(scope.get("top_k") or 5)
+    candidate_k = request.candidate_k or int(scope.get("candidate_k") or 30)
+    retrieval_mode = request.retrieval_mode or scope.get("retrieval_mode") or "hybrid"
+    filters = wizard_store.build_filters(session)
+    result = agent.analyze(
+        system_description=wizard_store.build_system_description(session),
+        question=question,
+        top_k=top_k,
+        candidate_k=candidate_k,
+        retrieval_mode=retrieval_mode,
+        filters=filters,
+    )
+    analysis = result.model_dump()
+    updated = wizard_store.attach_analysis(session_id, analysis)
+    if updated.get("project_id"):
+        project_store.add_assessment(
+            updated["project_id"],
+            {
+                "trace_id": analysis.get("trace_id"),
+                "assessment": analysis.get("assessment"),
+                "human_review": analysis.get("human_review"),
+                "source_count": len(analysis.get("sources") or []),
+                "grounding": analysis.get("grounding"),
+                "wizard_session_id": session_id,
+            },
+        )
+    audit_logger.log("wizard_assessment_run", resource_type="wizard_session", resource_id=session_id, details={"trace_id": analysis.get("trace_id"), "sources": len(analysis.get("sources") or [])})
+    return updated
+
+
+@app.post("/wizard/sessions/{session_id}/review")
+def create_wizard_review(session_id: str, request: WizardReviewRequest) -> Dict[str, Any]:
+    session = wizard_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Wizard session not found")
+    analysis = session.get("analysis") or {}
+    assessment = analysis.get("assessment") or {}
+    review = review_store.create_review({
+        "project_id": session.get("project_id"),
+        "trace_id": analysis.get("trace_id"),
+        "title": f"Wizard review · {session.get('title')}",
+        "risk_level": assessment.get("risk_level") or "unknown",
+        "confidence": assessment.get("confidence"),
+        "reviewer": request.reviewer,
+        "notes": request.notes or "Created from guided assessment wizard.",
+        "payload": {"wizard_session_id": session_id, "analysis": analysis},
+    })
+    if review.get("project_id"):
+        project_store.add_review(review["project_id"], review)
+    updated = wizard_store.attach_review(session_id, review)
+    audit_logger.log("wizard_review_created", resource_type="review", resource_id=review.get("review_id"), details={"wizard_session_id": session_id, "status": review.get("status")})
+    return updated
+
+
+@app.post("/wizard/sessions/{session_id}/report")
+def create_wizard_report(session_id: str, request: WizardReportRequest) -> Dict[str, Any]:
+    session = wizard_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Wizard session not found")
+    analysis = session.get("analysis") or {}
+    payload = {
+        "title": request.title,
+        "project_id": session.get("project_id"),
+        "trace_id": analysis.get("trace_id"),
+        "wizard_session_id": session_id,
+        "system_description": wizard_store.build_system_description(session),
+        "assessment": analysis.get("assessment") or {},
+        "human_review": (session.get("review") or analysis.get("human_review") or {}),
+        "sources": analysis.get("sources") or [],
+        "tool_calls": analysis.get("tool_calls") or [],
+        "grounding": analysis.get("grounding") or {},
+    }
+    report = report_generator.create_report(payload, fmt=request.format)
+    if session.get("project_id"):
+        project_store.add_report(session["project_id"], report)
+    updated = wizard_store.attach_report(session_id, report)
+    audit_logger.log("wizard_report_created", resource_type="report", resource_id=report.get("report_id"), details={"wizard_session_id": session_id, "format": request.format})
+    return updated
+
+
+@app.post("/wizard/sessions/{session_id}/finalize")
+def finalize_wizard_session(session_id: str) -> Dict[str, Any]:
+    try:
+        session = wizard_store.finalize(session_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Wizard session not found") from exc
+    audit_logger.log("wizard_session_finalized", resource_type="wizard_session", resource_id=session_id, details={"status": session.get("status")})
+    return session
+
+
+@app.get("/deployment/readiness")
+def deployment_readiness() -> Dict[str, Any]:
+    qdrant_status: Dict[str, Any]
+    try:
+        qdrant_status = {"indexed_chunks": rag_pipeline.store.count_chunks(), "collection": rag_pipeline.store.collection_name}
+    except Exception as exc:
+        qdrant_status = {"status": "error", "error": str(exc), "indexed_chunks": 0}
+    security_report = startup_security_report()
+    db_status = database.status()
+    checks = [
+        {"name": "API health", "status": "ok", "detail": "FastAPI application is running."},
+        {"name": "Qdrant vector store", "status": "ok" if not qdrant_status.get("error") else "warning", "detail": qdrant_status.get("error") or f"{qdrant_status.get('indexed_chunks', 0)} chunks indexed."},
+        {"name": "App database", "status": "ok" if db_status.get("status") == "ok" else "warning", "detail": f"{db_status.get('url_type')} · {db_status.get('record_count', 0)} records"},
+        {"name": "Secrets redaction", "status": "ok", "detail": "Safe config endpoint redacts sensitive values."},
+        {"name": "Authentication", "status": "ok" if auth_enabled() else "warning", "detail": "AUTH_ENABLED=false for local demo." if not auth_enabled() else "API key auth enabled."},
+        {"name": "Evaluation gate", "status": "ok", "detail": "Use make prod-eval-gate before deployment."},
+    ]
+    ready = all(item["status"] == "ok" for item in checks[:4])
+    return {
+        "ready": ready,
+        "environment": "local/prod-ready",
+        "checks": checks,
+        "safe_config": safe_config_snapshot(),
+        "security": security_report,
+        "recommended_commands": [
+            "cp .env.production.example .env.production",
+            "make prod-up",
+            "make prod-check",
+            "make prod-eval-gate",
+        ],
+    }

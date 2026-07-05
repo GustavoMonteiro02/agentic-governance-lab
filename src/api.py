@@ -573,8 +573,13 @@ def multi_agent_review(request: AgentAnalyzeRequest, user: UserContext = Depends
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@app.get("/deployment/readiness")
-def deployment_readiness() -> Dict[str, Any]:
+@app.get("/deployment/readiness/basic")
+def deployment_readiness_basic() -> Dict[str, Any]:
+    """Lightweight readiness diagnostic kept for quick local debugging.
+
+    The main production-style endpoint is /deployment/readiness near the end
+    of this module. Keeping this under /basic avoids route shadowing.
+    """
     from src.config import settings
 
     checks: Dict[str, Any] = {

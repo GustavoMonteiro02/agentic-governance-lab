@@ -1,5 +1,6 @@
 services:
   api:
+    profiles: ["app"]
     build: .
     container_name: ai-governance-api
     ports:

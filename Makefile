@@ -1,4 +1,4 @@
-.PHONY: setup run docker-up docker-down ingest eval eval-gate test lint clean prod-up prod-down prod-logs prod-check prod-eval-gate prod-migrate
+.PHONY: setup run docker-up docker-app-up docker-down ingest eval eval-gate test lint clean prod-up prod-down prod-logs prod-check prod-eval-gate prod-migrate
 
 setup:
 	python -m venv .venv
@@ -8,7 +8,10 @@ run:
 	uvicorn src.api:app --reload
 
 docker-up:
-	docker compose up --build
+	docker compose up -d qdrant postgres
+
+docker-app-up:
+	docker compose --profile app up -d --build
 
 docker-down:
 	docker compose down

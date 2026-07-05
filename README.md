@@ -753,3 +753,13 @@ make prod-eval-gate
 ```
 
 Detailed notes: `docs/17_assessment_wizard_and_production_deployment.md`.
+
+
+## Latest review pass
+
+See `docs/18_full_project_review_fixes.md` for the latest project-wide review notes. The main reliability fixes were:
+
+- fixed duplicate `/deployment/readiness` route shadowing;
+- changed local Docker Compose so `docker compose up -d` starts only Qdrant/Postgres by default;
+- added `make docker-app-up` for full API-in-Docker execution;
+- added route integrity regression coverage.

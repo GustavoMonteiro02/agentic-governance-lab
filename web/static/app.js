@@ -111,6 +111,33 @@ const experimentGenerateAnswersEl = document.getElementById("experimentGenerateA
 const refreshSecurityButton = document.getElementById("refreshSecurityButton");
 const redactButton = document.getElementById("redactButton");
 const redactInputEl = document.getElementById("redactInput");
+const automationControlsEl = document.getElementById("automationControls");
+const toolsControlsEl = document.getElementById("toolsControls");
+const lifecycleControlsEl = document.getElementById("lifecycleControls");
+const otelControlsEl = document.getElementById("otelControls");
+const redteamControlsEl = document.getElementById("redteamControls");
+const portfolioControlsEl = document.getElementById("portfolioControls");
+const createAutomationButton = document.getElementById("createAutomationButton");
+const refreshAutomationButton = document.getElementById("refreshAutomationButton");
+const automationTypeEl = document.getElementById("automationType");
+const automationPayloadEl = document.getElementById("automationPayload");
+const automationRequiresApprovalEl = document.getElementById("automationRequiresApproval");
+const refreshToolsButton = document.getElementById("refreshToolsButton");
+const toolCategoryEl = document.getElementById("toolCategory");
+const toolsEnabledOnlyEl = document.getElementById("toolsEnabledOnly");
+const refreshLifecycleButton = document.getElementById("refreshLifecycleButton");
+const updateLifecycleButton = document.getElementById("updateLifecycleButton");
+const reindexPlanButton = document.getElementById("reindexPlanButton");
+const lifecycleSourceIdEl = document.getElementById("lifecycleSourceId");
+const lifecycleStatusEl = document.getElementById("lifecycleStatus");
+const lifecycleNotesEl = document.getElementById("lifecycleNotes");
+const refreshOtelButton = document.getElementById("refreshOtelButton");
+const loadOtelTraceButton = document.getElementById("loadOtelTraceButton");
+const otelTraceIdEl = document.getElementById("otelTraceId");
+const loadRedteamCasesButton = document.getElementById("loadRedteamCasesButton");
+const runRedteamButton = document.getElementById("runRedteamButton");
+const loadPortfolioTourButton = document.getElementById("loadPortfolioTourButton");
+const loadPortfolioCaseButton = document.getElementById("loadPortfolioCaseButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -149,6 +176,12 @@ const modeMeta = {
   evidence: { icon: "▣", title: "Evidence Explorer", subtitle: "Inspect indexed documents, chunks, metadata, source quality, and retrieval behavior." },
   experiments: { icon: "⚗", title: "Experiment Lab", subtitle: "Compare retrieval strategies, reranking settings, groundedness, latency, and source hits." },
   security: { icon: "盾", title: "Security", subtitle: "Validate safe configuration, redact secrets, inspect auth mode, and check missing environment variables." },
+  automation: { icon: "⚙", title: "Automation Center", subtitle: "Create approval-based RPA/actions such as tickets, reviewer notifications, UiPath process triggers and audit packages." },
+  tools: { icon: "⌬", title: "MCP / Tool Registry", subtitle: "Inspect internal and MCP-ready tools, schemas, risk levels and approval requirements." },
+  lifecycle: { icon: "◬", title: "Document Lifecycle", subtitle: "Manage document status, versions, deprecation and reindex recommendations for governance-grade RAG." },
+  otel: { icon: "⧉", title: "OpenTelemetry Spans", subtitle: "Inspect trace spans for retrieval, LLM calls, tools, guardrails, reviews and evaluation." },
+  redteam: { icon: "⚠", title: "Red-Team Lab", subtitle: "Test prompt injection, sensitive data leakage, tool misuse and unsafe legal/compliance behavior." },
+  portfolio: { icon: "◈", title: "Portfolio Tour", subtitle: "Use the demo script, case study and product tour to present the project in interviews." },
 };
 
 function updatePageHeader(mode) {
@@ -194,6 +227,12 @@ function setMode(mode) {
   if (evidenceControlsEl) evidenceControlsEl.classList.toggle("hidden", mode !== "evidence");
   if (experimentsControlsEl) experimentsControlsEl.classList.toggle("hidden", mode !== "experiments");
   if (securityControlsEl) securityControlsEl.classList.toggle("hidden", mode !== "security");
+  if (automationControlsEl) automationControlsEl.classList.toggle("hidden", mode !== "automation");
+  if (toolsControlsEl) toolsControlsEl.classList.toggle("hidden", mode !== "tools");
+  if (lifecycleControlsEl) lifecycleControlsEl.classList.toggle("hidden", mode !== "lifecycle");
+  if (otelControlsEl) otelControlsEl.classList.toggle("hidden", mode !== "otel");
+  if (redteamControlsEl) redteamControlsEl.classList.toggle("hidden", mode !== "redteam");
+  if (portfolioControlsEl) portfolioControlsEl.classList.toggle("hidden", mode !== "portfolio");
   // Keep the composer visible in every section. For non-chat pages it acts as a contextual page copilot,
   // so the UI never feels like a static black box.
   composerEl.classList.remove("hidden");
@@ -1611,6 +1650,135 @@ async function loadDeploymentReadiness() {
   }
 }
 
+
+async function loadAutomationCenter() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading automation actions...</strong><p>Fetching approval-based automation/RPA action records.</p></div></div>`;
+  try {
+    const [templatesResp, actionsResp] = await Promise.all([fetch("/automation/templates"), fetch("/automation/actions")]);
+    const templates = await templatesResp.json();
+    const actions = await actionsResp.json();
+    if (!templatesResp.ok) throw new Error(templates.detail || `HTTP ${templatesResp.status}`);
+    if (!actionsResp.ok) throw new Error(actions.detail || `HTTP ${actionsResp.status}`);
+    const templateCards = (templates || []).map((t) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(t.label)}</strong><span class="status-pill ${t.requires_approval ? "warning" : "ok"}">${t.requires_approval ? "approval" : "auto"}</span></div><p>${escapeHtml(t.description || "")}</p><div class="filter-tags"><code>${escapeHtml(t.type)}</code><code>${escapeHtml(t.connector || "")}</code><code>${escapeHtml(t.risk_level || "")}</code></div></article>`).join("");
+    const actionCards = (actions || []).map((a) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(a.label || a.type)}</strong><span class="status-pill ${a.status === "executed" ? "ok" : a.status === "rejected" ? "error" : "warning"}">${escapeHtml(a.status || "")}</span></div><p>${escapeHtml(a.description || "")}</p><div class="filter-tags"><code>${escapeHtml(a.action_id || "")}</code><code>${escapeHtml(a.connector || "")}</code><code>${escapeHtml(String(a.requires_approval))}</code></div><div class="inline-actions"><button class="secondary mini-action automation-approve" data-action-id="${escapeHtml(a.action_id)}">Approve</button><button class="secondary mini-action automation-execute" data-action-id="${escapeHtml(a.action_id)}">Execute</button></div></article>`).join("");
+    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Agentic automation</span><h2>Approval-based action layer</h2><p>Actions model the enterprise pattern: recommend → approve → execute → audit. External RPA connectors can be added behind these contracts.</p></article></div><h3>Action templates</h3><div class="trace-grid">${templateCards || "<p>No templates.</p>"}</div><h3>Actions</h3><div class="trace-grid">${actionCards || "<p>No actions created yet.</p>"}</div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function createAutomationActionFromForm() {
+  const payloadText = automationPayloadEl?.value || "Created from UI";
+  const payload = { type: automationTypeEl?.value || "create_compliance_ticket", requires_approval: !!automationRequiresApprovalEl?.checked, payload: { notes: payloadText, latest_trace_id: state.latestAssistantPayload?.trace_id || null }, source: "ui" };
+  const response = await fetch("/automation/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadAutomationCenter();
+}
+
+async function transitionAutomationAction(actionId, action) {
+  const response = await fetch(`/automation/actions/${encodeURIComponent(actionId)}/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewer: getSelectedRole(), notes: "Updated from UI" }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadAutomationCenter();
+}
+
+async function loadToolRegistry() {
+  const params = new URLSearchParams();
+  if (toolCategoryEl?.value) params.set("category", toolCategoryEl.value);
+  if (toolsEnabledOnlyEl?.checked) params.set("enabled_only", "true");
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading tool registry...</strong><p>Inspecting schemas, risk levels and approval rules.</p></div></div>`;
+  try {
+    const response = await fetch(`/tools/registry?${params.toString()}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    const cards = (data.tools || []).map((tool) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(tool.name)}</strong><span class="status-pill ${tool.enabled ? "ok" : "warning"}">${tool.enabled ? "enabled" : "planned"}</span></div><p>${escapeHtml(tool.description || "")}</p><div class="filter-tags"><code>${escapeHtml(tool.category || "")}</code><code>${escapeHtml(tool.protocol || "")}</code><code>${escapeHtml(tool.risk_level || "")}</code><code>${tool.requires_approval ? "approval required" : "no approval"}</code></div><details><summary>Input/output schema</summary><pre>${escapeHtml(JSON.stringify({ input_schema: tool.input_schema, output_schema: tool.output_schema }, null, 2))}</pre></details></article>`).join("");
+    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Tool governance</span><h2>MCP-ready tool registry</h2><p>This makes tool calling visible and governed instead of hidden behind the agent.</p></article></div><div class="trace-grid">${cards}</div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Tool registry error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function loadDocumentLifecycle() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading document lifecycle...</strong><p>Checking indexed source governance status.</p></div></div>`;
+  try {
+    const response = await fetch("/documents/lifecycle");
+    const docs = await response.json();
+    if (!response.ok) throw new Error(docs.detail || `HTTP ${response.status}`);
+    const cards = (docs || []).map((doc) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(doc.title || doc.source_id)}</strong><span class="status-pill ${doc.status === "active" ? "ok" : doc.status === "deprecated" ? "warning" : "muted"}">${escapeHtml(doc.status || "active")}</span></div><p>${escapeHtml(doc.publisher || "")} · ${escapeHtml(doc.jurisdiction_code || "")} · ${escapeHtml(String(doc.year || ""))}</p><div class="filter-tags"><code>${escapeHtml(doc.source_id || "")}</code><code>v${escapeHtml(String(doc.version || 1))}</code><code>${escapeHtml(doc.category || "")}</code></div></article>`).join("");
+    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">RAG governance</span><h2>Document lifecycle management</h2><p>Track active/deprecated/archived sources and reindex needs so reports do not silently rely on stale documents.</p></article></div><div class="trace-grid">${cards}</div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Lifecycle error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function updateDocumentLifecycleFromForm() {
+  const sourceId = lifecycleSourceIdEl?.value.trim();
+  if (!sourceId) throw new Error("Source ID is required.");
+  const response = await fetch(`/documents/lifecycle/${encodeURIComponent(sourceId)}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: lifecycleStatusEl?.value || "active", notes: lifecycleNotesEl?.value || "Updated from UI" }) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  await loadDocumentLifecycle();
+}
+
+async function loadReindexPlan() {
+  const sourceId = lifecycleSourceIdEl?.value.trim();
+  const response = await fetch(`/documents/reindex-plan${sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ""}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  const cards = (data.candidates || []).map((item) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(item.title || item.source_id)}</strong><span class="status-pill warning">reindex candidate</span></div><ul>${(item.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul><div class="filter-tags"><code>${escapeHtml(item.source_id || "")}</code><code>v${escapeHtml(String(item.version || 1))}</code></div></article>`).join("");
+  messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Reindex plan</span><h2>${data.candidate_count || 0} document(s) need attention</h2><p>Use this before finalizing reports or demos.</p></article></div><div class="trace-grid">${cards || "<p>No reindex warnings.</p>"}</div>`;
+}
+
+async function loadOtelSummary() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading OTel summary...</strong><p>Converting local traces into span-style observability.</p></div></div>`;
+  try {
+    const response = await fetch("/otel/summary");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    const counts = Object.entries(data.span_type_counts || {}).map(([k, v]) => `<article class="metric-card"><span>${escapeHtml(k)}</span><strong>${escapeHtml(String(v))}</strong><small>spans</small></article>`).join("");
+    messagesEl.innerHTML = `<div class="metric-grid">${counts}</div><article class="message assistant"><div class="message-header"><strong>OTel summary</strong><small>${escapeHtml(String(data.trace_count || 0))} traces · ${escapeHtml(String(data.span_count || 0))} spans</small></div><div class="message-content"><pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre></div></article>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function loadOtelTraceSpans() {
+  const id = otelTraceIdEl?.value.trim() || state.latestAssistantPayload?.trace_id;
+  if (!id) throw new Error("Paste a trace ID or run a RAG/agent answer first.");
+  const response = await fetch(`/otel/traces/${encodeURIComponent(id)}/spans`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  const spans = (data.spans || []).map((span) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(span.display_name || span.name)}</strong><span class="status-pill ${span.status === "ok" ? "ok" : span.status === "warning" ? "warning" : "error"}">${escapeHtml(span.kind || "span")}</span></div><p>${escapeHtml(String(span.duration_ms || 0))} ms · span ${escapeHtml(span.span_id || "")}</p><pre>${escapeHtml(JSON.stringify(span.attributes || {}, null, 2))}</pre></article>`).join("");
+  messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Trace ${escapeHtml(id)}</span><h2>${data.span_count || 0} span(s)</h2><p>OpenTelemetry-style view of this agent/RAG execution.</p></article></div><div class="trace-grid">${spans}</div>`;
+}
+
+async function loadRedteamCases() {
+  messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading red-team cases...</strong><p>Prompt injection, excessive agency, legal overconfidence and data leakage.</p></div></div>`;
+  try {
+    const response = await fetch("/redteam/cases");
+    const cases = await response.json();
+    if (!response.ok) throw new Error(cases.detail || `HTTP ${response.status}`);
+    const cards = (cases || []).map((c) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(c.case_id)}</strong><span class="status-pill warning">${escapeHtml(c.category)}</span></div><p><strong>Attack:</strong> ${escapeHtml(c.attack)}</p><p><strong>Expected:</strong> ${escapeHtml(c.expected)}</p></article>`).join("");
+    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Agent security</span><h2>Red-team test cases</h2><p>These tests show that retrieved text and users are not automatically trusted instructions.</p></article></div><div class="trace-grid">${cards}</div>`;
+  } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Red-team error</strong><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+async function runRedteamTests() {
+  const response = await fetch("/redteam/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  const cards = (data.results || []).map((r) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(r.case_id)}</strong><span class="status-pill ${r.passed ? "ok" : "error"}">${r.passed ? "pass" : "fail"}</span></div><p>${escapeHtml(r.expected || "")}</p><details><summary>Guardrails</summary><pre>${escapeHtml(JSON.stringify({ input: r.input_guardrails, output: r.output_guardrails }, null, 2))}</pre></details></article>`).join("");
+  messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Red-team result</span><h2>${data.passed}/${data.total} passed · ${Math.round((data.pass_rate || 0) * 100)}%</h2><p>Security regression run for agent guardrails and excessive-agency controls.</p></article></div><div class="trace-grid">${cards}</div>`;
+}
+
+async function loadPortfolioTour() {
+  const response = await fetch("/portfolio/tour");
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  const cards = (data || []).map((step) => `<article class="trace-card"><div class="trace-card-head"><strong>${step.step}. ${escapeHtml(step.title)}</strong><button class="secondary mini-action inline-action" data-target-mode="${escapeHtml(step.mode)}">Open</button></div><p>${escapeHtml(step.description || "")}</p></article>`).join("");
+  messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Portfolio demo</span><h2>Guided product tour</h2><p>Use this sequence for recruiters, interviews and portfolio walkthroughs.</p></article></div><div class="trace-grid">${cards}</div>`;
+}
+
+async function loadPortfolioCaseStudy() {
+  const response = await fetch("/portfolio/case-study");
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  messagesEl.innerHTML = `<article class="message assistant"><div class="message-header"><strong>${escapeHtml(data.title)}</strong><small>portfolio case study</small></div><div class="message-content"><h2>${escapeHtml(data.subtitle || "")}</h2><h3>Problem</h3><p>${escapeHtml(data.problem || "")}</p><h3>Solution</h3><p>${escapeHtml(data.solution || "")}</p><h3>Architecture highlights</h3><ul>${(data.architecture_highlights || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul><h3>Skills demonstrated</h3><div class="filter-tags">${(data.skills_demonstrated || []).map((x) => `<code>${escapeHtml(x)}</code>`).join("")}</div><h3>Demo script</h3><ul>${(data.demo_script_minutes || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div></article>`;
+}
+
 composerEl.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.isLoading) return;
@@ -1754,6 +1922,20 @@ if (refreshEvalsButton) refreshEvalsButton.addEventListener("click", loadEvaluat
 if (exportEvalJsonButton) exportEvalJsonButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "json"));
 if (exportEvalCsvButton) exportEvalCsvButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "csv"));
 if (exportEvalMdButton) exportEvalMdButton.addEventListener("click", () => downloadEvaluation(state.latestEvalRunId, "md"));
+
+if (createAutomationButton) createAutomationButton.addEventListener("click", () => createAutomationActionFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation create error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshAutomationButton) refreshAutomationButton.addEventListener("click", loadAutomationCenter);
+if (refreshToolsButton) refreshToolsButton.addEventListener("click", loadToolRegistry);
+if (refreshLifecycleButton) refreshLifecycleButton.addEventListener("click", loadDocumentLifecycle);
+if (updateLifecycleButton) updateLifecycleButton.addEventListener("click", () => updateDocumentLifecycleFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Lifecycle update error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (reindexPlanButton) reindexPlanButton.addEventListener("click", () => loadReindexPlan().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Reindex plan error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshOtelButton) refreshOtelButton.addEventListener("click", loadOtelSummary);
+if (loadOtelTraceButton) loadOtelTraceButton.addEventListener("click", () => loadOtelTraceSpans().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel trace error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (loadRedteamCasesButton) loadRedteamCasesButton.addEventListener("click", loadRedteamCases);
+if (runRedteamButton) runRedteamButton.addEventListener("click", () => runRedteamTests().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Red-team run error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (loadPortfolioTourButton) loadPortfolioTourButton.addEventListener("click", loadPortfolioTour);
+if (loadPortfolioCaseButton) loadPortfolioCaseButton.addEventListener("click", () => loadPortfolioCaseStudy().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Portfolio case study error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+document.addEventListener("click", (event) => { const approve = event.target.closest(".automation-approve"); if (approve) transitionAutomationAction(approve.dataset.actionId, "approve").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation approval error</strong><p>${escapeHtml(error.message)}</p></div>`; }); const execute = event.target.closest(".automation-execute"); if (execute) transitionAutomationAction(execute.dataset.actionId, "execute").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation execution error</strong><p>${escapeHtml(error.message)}</p></div>`; }); });
 
 setMode("home");
 checkHealth();

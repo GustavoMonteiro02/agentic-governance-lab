@@ -22,6 +22,7 @@
             <span class="nav-label">Workspace</span>
             <button class="mode-button active" data-mode="home" type="button"><span class="nav-icon">⌂</span><span>Start Here</span></button>
             <button class="mode-button" data-mode="wizard" type="button"><span class="nav-icon">◎</span><span>Assessment Wizard</span></button>
+            <button class="mode-button" data-mode="portfolio" type="button"><span class="nav-icon">◈</span><span>Portfolio Tour</span></button>
             <button class="mode-button" data-mode="agent" type="button"><span class="nav-icon">◇</span><span>Agent Workbench</span></button>
             <button class="mode-button" data-mode="rag" type="button"><span class="nav-icon">⌕</span><span>RAG Chat</span></button>
             <button class="mode-button" data-mode="chat" type="button"><span class="nav-icon">✦</span><span>Normal Chat</span></button>
@@ -32,6 +33,7 @@
             <button class="mode-button" data-mode="upload" type="button"><span class="nav-icon">⇧</span><span>Upload Docs</span></button>
             <button class="mode-button" data-mode="ingestion" type="button"><span class="nav-icon">▤</span><span>Ingestion Jobs</span></button>
             <button class="mode-button" data-mode="evidence" type="button"><span class="nav-icon">▣</span><span>Evidence Explorer</span></button>
+            <button class="mode-button" data-mode="lifecycle" type="button"><span class="nav-icon">◬</span><span>Document Lifecycle</span></button>
           </div>
 
           <div class="nav-group">
@@ -40,6 +42,8 @@
             <button class="mode-button" data-mode="reviews" type="button"><span class="nav-icon">✓</span><span>Reviews</span></button>
             <button class="mode-button" data-mode="reports" type="button"><span class="nav-icon">☷</span><span>Reports</span></button>
             <button class="mode-button" data-mode="multiagent" type="button"><span class="nav-icon">⌘</span><span>Multi-Agent</span></button>
+            <button class="mode-button" data-mode="automation" type="button"><span class="nav-icon">⚙</span><span>Automation Center</span></button>
+            <button class="mode-button" data-mode="tools" type="button"><span class="nav-icon">⌬</span><span>Tool Registry</span></button>
           </div>
 
           <div class="nav-group">
@@ -47,6 +51,7 @@
             <button class="mode-button" data-mode="dashboard" type="button"><span class="nav-icon">▦</span><span>Dashboard</span></button>
             <button class="mode-button" data-mode="performance" type="button"><span class="nav-icon">↗</span><span>Performance</span></button>
             <button class="mode-button" data-mode="traces" type="button"><span class="nav-icon">∿</span><span>Traces</span></button>
+            <button class="mode-button" data-mode="otel" type="button"><span class="nav-icon">⧉</span><span>OTel Spans</span></button>
             <button class="mode-button" data-mode="evals" type="button"><span class="nav-icon">★</span><span>Evaluations</span></button>
             <button class="mode-button" data-mode="experiments" type="button"><span class="nav-icon">⚗</span><span>Experiment Lab</span></button>
             <button class="mode-button" data-mode="audit" type="button"><span class="nav-icon">◷</span><span>Audit Log</span></button>
@@ -58,6 +63,7 @@
             <span class="nav-label">Security</span>
             <button class="mode-button" data-mode="prompts" type="button"><span class="nav-icon">¶</span><span>Prompts</span></button>
             <button class="mode-button" data-mode="security" type="button"><span class="nav-icon">盾</span><span>Security</span></button>
+            <button class="mode-button" data-mode="redteam" type="button"><span class="nav-icon">⚠</span><span>Red-Team Lab</span></button>
           </div>
         </nav>
       </aside>
@@ -313,6 +319,51 @@
           <label class="field wide"><span>Text to redact</span><input id="redactInput" placeholder="Paste a fake API key or token to test redaction" /></label>
           <div class="field"><span>Config</span><button class="secondary" id="refreshSecurityButton" type="button">Check config</button></div>
           <div class="field"><span>Redaction</span><button class="primary" id="redactButton" type="button">Redact text</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="automationControls">
+          <div class="field wide"><span>Automation Center</span><p class="helper-text">Create safe RPA/automation actions from governance outcomes. High-impact actions require approval before execution.</p></div>
+          <label class="field"><span>Action type</span><select id="automationType"><option value="create_compliance_ticket">Create compliance ticket</option><option value="send_reviewer_notification">Send reviewer notification</option><option value="trigger_uipath_process">Trigger UiPath process</option><option value="trigger_power_automate_webhook">Power Automate webhook</option><option value="generate_audit_package">Generate audit package</option></select></label>
+          <label class="field wide"><span>Payload / notes</span><input id="automationPayload" placeholder="Assessment trace, report ID, reviewer, queue item payload..." /></label>
+          <label class="field checkbox-field"><span>Approval</span><label class="checkbox-row"><input id="automationRequiresApproval" type="checkbox" checked /><span>Require human approval</span></label></label>
+          <div class="field"><span>Create</span><button class="primary" id="createAutomationButton" type="button">Create action</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshAutomationButton" type="button">Refresh actions</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="toolsControls">
+          <div class="field wide"><span>MCP / Tool Registry</span><p class="helper-text">Inspect internal and MCP-ready tools, schemas, risk levels and approval requirements.</p></div>
+          <label class="field"><span>Category</span><select id="toolCategory"><option value="">All categories</option><option value="retrieval">Retrieval</option><option value="analysis">Analysis</option><option value="reporting">Reporting</option><option value="workflow">Workflow</option><option value="automation">Automation</option></select></label>
+          <label class="field checkbox-field"><span>Enabled</span><label class="checkbox-row"><input id="toolsEnabledOnly" type="checkbox" /><span>Enabled only</span></label></label>
+          <div class="field"><span>Load</span><button class="primary" id="refreshToolsButton" type="button">Load tools</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="lifecycleControls">
+          <div class="field wide"><span>Document lifecycle</span><p class="helper-text">Track active/deprecated/archived documents, versions and reindex recommendations for RAG governance.</p></div>
+          <label class="field"><span>Source ID</span><input id="lifecycleSourceId" placeholder="eu_ai_act_2024" /></label>
+          <label class="field"><span>Status</span><select id="lifecycleStatus"><option value="active">Active</option><option value="deprecated">Deprecated</option><option value="archived">Archived</option><option value="draft">Draft</option></select></label>
+          <label class="field wide"><span>Notes</span><input id="lifecycleNotes" placeholder="Why is this document status changing?" /></label>
+          <div class="field"><span>Update</span><button class="primary" id="updateLifecycleButton" type="button">Update status</button></div>
+          <div class="field"><span>Plan</span><button class="secondary" id="reindexPlanButton" type="button">Reindex plan</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshLifecycleButton" type="button">Refresh docs</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="otelControls">
+          <div class="field wide"><span>OpenTelemetry-style spans</span><p class="helper-text">Turn local traces into span timelines for retrieval, LLM calls, tools, guardrails, reviews and evaluation.</p></div>
+          <label class="field"><span>Trace ID</span><input id="otelTraceId" placeholder="Paste a trace/run ID" /></label>
+          <div class="field"><span>Summary</span><button class="secondary" id="refreshOtelButton" type="button">Load OTel summary</button></div>
+          <div class="field"><span>Trace spans</span><button class="primary" id="loadOtelTraceButton" type="button">Load spans</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="redteamControls">
+          <div class="field wide"><span>Agent Security / Red-Team Lab</span><p class="helper-text">Run prompt-injection, excessive-agency, legal-overconfidence and sensitive-data leakage tests.</p></div>
+          <div class="field"><span>Cases</span><button class="secondary" id="loadRedteamCasesButton" type="button">Load cases</button></div>
+          <div class="field"><span>Run</span><button class="primary" id="runRedteamButton" type="button">Run red-team tests</button></div>
+        </div>
+
+        <div class="field-grid hidden" id="portfolioControls">
+          <div class="field wide"><span>Portfolio packaging</span><p class="helper-text">Demo tour, case study, interview story and portfolio script for presenting the project.</p></div>
+          <div class="field"><span>Tour</span><button class="secondary" id="loadPortfolioTourButton" type="button">Load tour</button></div>
+          <div class="field"><span>Case study</span><button class="primary" id="loadPortfolioCaseButton" type="button">Load case study</button></div>
         </div>
 
         <div class="field-grid hidden" id="evalControls">

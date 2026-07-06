@@ -16,11 +16,11 @@ ROLE_PERMISSIONS: Dict[str, set] = {
     "admin": {
         "read", "chat", "analyze", "upload", "manage_documents", "manage_prompts",
         "run_evals", "manage_reviews", "generate_reports", "view_audit", "manage_users",
-        "manage_ingestion", "run_multi_agent",
+        "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam",
     },
-    "analyst": {"read", "chat", "analyze", "upload", "generate_reports", "manage_ingestion", "run_multi_agent"},
-    "reviewer": {"read", "chat", "analyze", "manage_reviews", "generate_reports", "run_multi_agent"},
-    "viewer": {"read", "chat"},
+    "analyst": {"read", "chat", "analyze", "upload", "generate_reports", "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam"},
+    "reviewer": {"read", "chat", "analyze", "manage_reviews", "generate_reports", "run_multi_agent", "view_tools", "manage_automation"},
+    "viewer": {"read", "chat", "view_tools"},
 }
 
 

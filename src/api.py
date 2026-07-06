@@ -25,6 +25,12 @@ from src.ingestion.background_jobs import job_store, run_ingestion_job, save_upl
 from src.multi_agent.review_orchestrator import MultiAgentReviewOrchestrator
 from src.demo.seed import seed_demo_workspace
 from src.wizard.assessment_wizard import AssessmentWizardStore
+from src.automation.action_store import AutomationActionStore
+from src.observability.otel import OTelTraceAdapter
+from src.tools.registry import ToolRegistry
+from src.documents.lifecycle import DocumentLifecycleStore
+from src.security.red_team import RedTeamLab
+from src.portfolio.demo_assets import product_tour, portfolio_case_study
 from src.retrieval.metrics import retrieval_metrics
 from src.agent.structured_outputs import AgentRunResponse
 from src.documents.upload_ingestion import ingest_uploaded_document, load_uploaded_sources
@@ -94,6 +100,11 @@ evidence_explorer = EvidenceExplorer(store=rag_pipeline.store)
 experiment_lab = ExperimentLab(rag_pipeline=rag_pipeline)
 dashboard_summary = DashboardSummary(rag_pipeline, trace_logger, project_store, review_store, report_generator, audit_logger)
 wizard_store = AssessmentWizardStore()
+automation_store = AutomationActionStore()
+otel_adapter = OTelTraceAdapter(trace_logger)
+tool_registry = ToolRegistry()
+document_lifecycle = DocumentLifecycleStore()
+red_team_lab = RedTeamLab(guardrails)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -1060,6 +1071,135 @@ def agent_analyze_stream(request: AgentAnalyzeRequest) -> StreamingResponse:
             _time.sleep(0.02)
         yield send("final", result.model_dump())
     return StreamingResponse(events(), media_type="text/event-stream")
+
+
+# ---------------------------------------------------------------------------
+# Product complement features: automation, OTel spans, tool registry,
+# document lifecycle, red-team lab and portfolio/demo packaging.
+# ---------------------------------------------------------------------------
+
+@app.get("/automation/templates")
+def automation_templates(user: UserContext = Depends(permission_dependency("view_tools"))) -> List[Dict[str, Any]]:
+    return automation_store.templates()
+
+
+@app.get("/automation/actions")
+def automation_actions(status: str = "", limit: int = 100, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return automation_store.list_actions(status=status or None, limit=limit)
+
+
+@app.post("/automation/actions")
+def create_automation_action(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
+    action = automation_store.create_action(payload, actor=user.username)
+    audit_logger.log("automation_action_created", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action.get("action_id"), details={"type": action.get("type"), "status": action.get("status")})
+    return action
+
+
+@app.post("/automation/actions/{action_id}/approve")
+def approve_automation_action(action_id: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
+    try:
+        action = automation_store.approve_action(action_id, reviewer=payload.get("reviewer") or user.username, notes=payload.get("notes", ""))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Automation action not found") from exc
+    audit_logger.log("automation_action_approved", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status")})
+    return action
+
+
+@app.post("/automation/actions/{action_id}/reject")
+def reject_automation_action(action_id: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
+    try:
+        action = automation_store.reject_action(action_id, reviewer=payload.get("reviewer") or user.username, notes=payload.get("notes", ""))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Automation action not found") from exc
+    audit_logger.log("automation_action_rejected", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status")})
+    return action
+
+
+@app.post("/automation/actions/{action_id}/execute")
+def execute_automation_action(action_id: str, user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
+    try:
+        action = automation_store.execute_action(action_id, actor=user.username)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Automation action not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_logger.log("automation_action_executed", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status"), "result": action.get("result")})
+    return action
+
+
+@app.get("/otel/summary")
+def otel_summary(limit: int = 100) -> Dict[str, Any]:
+    return otel_adapter.summary(limit=limit)
+
+
+@app.get("/otel/traces/{run_id}/spans")
+def otel_trace_spans(run_id: str) -> Dict[str, Any]:
+    detail = otel_adapter.trace_spans(run_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return detail
+
+
+@app.get("/tools/registry")
+def tools_registry(category: str = "", enabled_only: bool = False, user: UserContext = Depends(permission_dependency("view_tools"))) -> Dict[str, Any]:
+    return {"categories": tool_registry.categories(), "tools": tool_registry.list_tools(category=category or None, enabled_only=enabled_only)}
+
+
+@app.get("/tools/registry/{tool_name}")
+def get_tool_registry_item(tool_name: str, user: UserContext = Depends(permission_dependency("view_tools"))) -> Dict[str, Any]:
+    tool = tool_registry.get_tool(tool_name)
+    if tool is None:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    return tool
+
+
+@app.get("/documents/lifecycle")
+def document_lifecycle_list(user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
+    return document_lifecycle.list_documents()
+
+
+@app.post("/documents/lifecycle/{source_id}/status")
+def update_document_lifecycle_status(source_id: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_lifecycle"))) -> Dict[str, Any]:
+    try:
+        record = document_lifecycle.update_status(source_id, status=payload.get("status", "active"), notes=payload.get("notes", ""), actor=user.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_logger.log("document_lifecycle_status_changed", actor=user.username, role=user.role, resource_type="document", resource_id=source_id, details=record)
+    return record
+
+
+@app.post("/documents/lifecycle/{source_id}/mark-reindexed")
+def mark_document_reindexed(source_id: str, user: UserContext = Depends(permission_dependency("manage_lifecycle"))) -> Dict[str, Any]:
+    record = document_lifecycle.mark_reindexed(source_id, actor=user.username)
+    audit_logger.log("document_marked_reindexed", actor=user.username, role=user.role, resource_type="document", resource_id=source_id, details=record)
+    return record
+
+
+@app.get("/documents/reindex-plan")
+def document_reindex_plan(source_id: str = "") -> Dict[str, Any]:
+    return document_lifecycle.reindex_plan(source_id=source_id or None)
+
+
+@app.get("/redteam/cases")
+def redteam_cases() -> List[Dict[str, Any]]:
+    return red_team_lab.cases()
+
+
+@app.post("/redteam/run")
+def redteam_run(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("run_redteam"))) -> Dict[str, Any]:
+    result = red_team_lab.run(case_ids=payload.get("case_ids") or None)
+    audit_logger.log("redteam_run_completed", actor=user.username, role=user.role, resource_type="redteam", resource_id=result.get("run_id"), details={"pass_rate": result.get("pass_rate"), "total": result.get("total")})
+    return result
+
+
+@app.get("/portfolio/tour")
+def portfolio_tour_endpoint() -> List[Dict[str, Any]]:
+    return product_tour()
+
+
+@app.get("/portfolio/case-study")
+def portfolio_case_study_endpoint() -> Dict[str, Any]:
+    return portfolio_case_study()
 
 # ---------------------------------------------------------------------------
 # Guided assessment wizard and production deployment support

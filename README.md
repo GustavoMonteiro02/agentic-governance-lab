@@ -763,3 +763,16 @@ See `docs/18_full_project_review_fixes.md` for the latest project-wide review no
 - changed local Docker Compose so `docker compose up -d` starts only Qdrant/Postgres by default;
 - added `make docker-app-up` for full API-in-Docker execution;
 - added route integrity regression coverage.
+
+## Latest product complement layer
+
+This version includes an additional product-maturity layer:
+
+- Automation Center / RPA-ready action workflow
+- OpenTelemetry-style trace spans
+- MCP-ready Tool Registry
+- Document Lifecycle Management
+- Red-Team / Agent Security Lab
+- Portfolio Tour and Case Study endpoints
+
+See `docs/19_product_complement_features.md`.

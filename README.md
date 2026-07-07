@@ -776,3 +776,9 @@ This version includes an additional product-maturity layer:
 - Portfolio Tour and Case Study endpoints
 
 See `docs/19_product_complement_features.md`.
+
+## Latest addition: Backoffice, quality gates and cost tracking
+
+This version adds a product backoffice for managing users/roles, backend RBAC enforcement for sensitive actions, report finalization quality gates, deterministic-control audit, and cost/token estimates from traces.
+
+See `docs/20_backoffice_governance_quality_costs.md`.

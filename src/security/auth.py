@@ -16,10 +16,10 @@ ROLE_PERMISSIONS: Dict[str, set] = {
     "admin": {
         "read", "chat", "analyze", "upload", "manage_documents", "manage_prompts",
         "run_evals", "manage_reviews", "generate_reports", "view_audit", "manage_users",
-        "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam",
+        "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam", "manage_projects", "manage_settings", "view_costs",
     },
-    "analyst": {"read", "chat", "analyze", "upload", "generate_reports", "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam"},
-    "reviewer": {"read", "chat", "analyze", "manage_reviews", "generate_reports", "run_multi_agent", "view_tools", "manage_automation"},
+    "analyst": {"read", "chat", "analyze", "upload", "generate_reports", "manage_ingestion", "run_multi_agent", "manage_automation", "view_tools", "manage_lifecycle", "run_redteam", "manage_projects", "view_costs"},
+    "reviewer": {"read", "chat", "analyze", "manage_reviews", "generate_reports", "run_multi_agent", "view_tools", "manage_automation", "view_costs"},
     "viewer": {"read", "chat", "view_tools"},
 }
 
@@ -39,7 +39,15 @@ def get_user_context(
     x_role: Optional[str] = Header(default=None, alias="X-Role"),
 ) -> UserContext:
     if not auth_enabled():
-        return UserContext(username=x_user or "local_user", role=x_role or default_role(), authenticated=False)
+        username = x_user or "local_user"
+        role = x_role
+        if not role:
+            try:
+                from src.security.user_directory import UserDirectory
+                role = UserDirectory().role_for(username)
+            except Exception:
+                role = None
+        return UserContext(username=username, role=role or default_role(), authenticated=False)
 
     expected = os.getenv("APP_API_KEY", "")
     if not expected:
@@ -47,7 +55,12 @@ def get_user_context(
     if x_api_key != expected:
         raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
-    role = (x_role or default_role()).lower()
+    try:
+        from src.security.user_directory import UserDirectory
+        directory_role = UserDirectory().role_for(x_user or "api_user")
+    except Exception:
+        directory_role = None
+    role = (directory_role or x_role or default_role()).lower()
     if role not in ROLE_PERMISSIONS:
         raise HTTPException(status_code=403, detail=f"Unknown role: {role}")
     return UserContext(username=x_user or "api_user", role=role, authenticated=True)

@@ -64,6 +64,7 @@
             <button class="mode-button" data-mode="prompts" type="button"><span class="nav-icon">¶</span><span>Prompts</span></button>
             <button class="mode-button" data-mode="security" type="button"><span class="nav-icon">盾</span><span>Security</span></button>
             <button class="mode-button" data-mode="redteam" type="button"><span class="nav-icon">⚠</span><span>Red-Team Lab</span></button>
+            <button class="mode-button" data-mode="backoffice" type="button"><span class="nav-icon">⚙</span><span>Backoffice</span></button>
           </div>
         </nav>
       </aside>
@@ -358,6 +359,20 @@
           <div class="field wide"><span>Agent Security / Red-Team Lab</span><p class="helper-text">Run prompt-injection, excessive-agency, legal-overconfidence and sensitive-data leakage tests.</p></div>
           <div class="field"><span>Cases</span><button class="secondary" id="loadRedteamCasesButton" type="button">Load cases</button></div>
           <div class="field"><span>Run</span><button class="primary" id="runRedteamButton" type="button">Run red-team tests</button></div>
+        </div>
+
+        
+        <div class="field-grid hidden" id="backofficeControls">
+          <div class="field wide"><span>Backoffice user and governance control</span><p class="helper-text">Manage demo users, assign roles, inspect backend permissions, review deterministic controls, and view token/cost estimates.</p></div>
+          <label class="field"><span>Username</span><input id="backofficeUsername" placeholder="new_user" /></label>
+          <label class="field"><span>Display name</span><input id="backofficeDisplayName" placeholder="New User" /></label>
+          <label class="field"><span>Email</span><input id="backofficeEmail" placeholder="user@example.com" /></label>
+          <label class="field"><span>Role</span><select id="backofficeRole"><option value="viewer">Viewer</option><option value="analyst">Analyst</option><option value="reviewer">Reviewer</option><option value="admin">Admin</option></select></label>
+          <label class="field"><span>Status</span><select id="backofficeStatus"><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
+          <div class="field"><span>Create user</span><button class="primary" id="createBackofficeUserButton" type="button">Create user</button></div>
+          <div class="field"><span>Refresh</span><button class="secondary" id="refreshBackofficeButton" type="button">Refresh backoffice</button></div>
+          <div class="field"><span>Control review</span><button class="secondary" id="determinismAuditButton" type="button">Control audit</button></div>
+          <div class="field"><span>Costs</span><button class="secondary" id="costSummaryButton" type="button">Cost summary</button></div>
         </div>
 
         <div class="field-grid hidden" id="portfolioControls">

@@ -117,6 +117,7 @@ const lifecycleControlsEl = document.getElementById("lifecycleControls");
 const otelControlsEl = document.getElementById("otelControls");
 const redteamControlsEl = document.getElementById("redteamControls");
 const portfolioControlsEl = document.getElementById("portfolioControls");
+const backofficeControlsEl = document.getElementById("backofficeControls");
 const createAutomationButton = document.getElementById("createAutomationButton");
 const refreshAutomationButton = document.getElementById("refreshAutomationButton");
 const automationTypeEl = document.getElementById("automationType");
@@ -138,6 +139,10 @@ const loadRedteamCasesButton = document.getElementById("loadRedteamCasesButton")
 const runRedteamButton = document.getElementById("runRedteamButton");
 const loadPortfolioTourButton = document.getElementById("loadPortfolioTourButton");
 const loadPortfolioCaseButton = document.getElementById("loadPortfolioCaseButton");
+const refreshBackofficeButton = document.getElementById("refreshBackofficeButton");
+const createBackofficeUserButton = document.getElementById("createBackofficeUserButton");
+const determinismAuditButton = document.getElementById("determinismAuditButton");
+const costSummaryButton = document.getElementById("costSummaryButton");
 
 const topKEl = document.getElementById("topK");
 const candidateKEl = document.getElementById("candidateK");
@@ -182,6 +187,7 @@ const modeMeta = {
   otel: { icon: "⧉", title: "OpenTelemetry Spans", subtitle: "Inspect trace spans for retrieval, LLM calls, tools, guardrails, reviews and evaluation." },
   redteam: { icon: "⚠", title: "Red-Team Lab", subtitle: "Test prompt injection, sensitive data leakage, tool misuse and unsafe legal/compliance behavior." },
   portfolio: { icon: "◈", title: "Portfolio Tour", subtitle: "Use the demo script, case study and product tour to present the project in interviews." },
+  backoffice: { icon: "⚙", title: "Backoffice", subtitle: "Manage users, roles, permissions, deterministic controls, quality gates and estimated AI costs." },
 };
 
 function updatePageHeader(mode) {
@@ -205,7 +211,74 @@ const filters = {
 function setMode(mode) {
   state.mode = mode;
   updatePageHeader(mode);
-  document.querySelectorAll(".mode-button").forEach((button) => button.classList.toggle("active", button.dataset.mode === mode));
+  
+async function loadBackoffice() {
+  try {
+    const [usersData, rolesData] = await Promise.all([
+      apiJson("/backoffice/users"),
+      apiJson("/backoffice/roles"),
+    ]);
+    const users = usersData.users || [];
+    const roles = rolesData.roles || {};
+    const roleCards = Object.entries(roles).map(([role, perms]) => `
+      <article class="trace-card">
+        <div class="trace-card-head"><strong>${escapeHtml(role)}</strong><span class="status-badge">${(perms || []).length} permissions</span></div>
+        <p>${(perms || []).slice(0, 10).map(escapeHtml).join(", ")}${(perms || []).length > 10 ? "…" : ""}</p>
+      </article>`).join("");
+    const rows = users.map((u) => `
+      <tr>
+        <td>${escapeHtml(u.username || "")}</td>
+        <td>${escapeHtml(u.display_name || "")}</td>
+        <td>${escapeHtml(u.email || "")}</td>
+        <td><select class="inline-role-select" data-username="${escapeHtml(u.username || "")}">${["admin","analyst","reviewer","viewer"].map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+        <td>${escapeHtml(u.status || "active")}</td>
+        <td><button class="secondary small-button backoffice-apply-role" data-username="${escapeHtml(u.username || "")}">Apply</button></td>
+      </tr>`).join("");
+    messagesEl.innerHTML = `
+      <div class="dashboard-grid compact">
+        <article class="kpi-card"><span>Total users</span><strong>${escapeHtml(String(usersData.total_users || users.length))}</strong><small>Backoffice directory</small></article>
+        <article class="kpi-card"><span>Admin users</span><strong>${escapeHtml(String((usersData.role_counts || {}).admin || 0))}</strong><small>Full permissions</small></article>
+        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "API-key" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
+      </div>
+      <article class="message"><div class="message-header"><strong>User management</strong><small>role changes are audited</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>
+      <h3>Role permissions</h3><div class="trace-grid">${roleCards}</div>`;
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Backoffice error</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+async function createBackofficeUserFromForm() {
+  const payload = {
+    username: document.getElementById("backofficeUsername")?.value || "",
+    display_name: document.getElementById("backofficeDisplayName")?.value || "",
+    email: document.getElementById("backofficeEmail")?.value || "",
+    role: document.getElementById("backofficeRole")?.value || "viewer",
+    status: document.getElementById("backofficeStatus")?.value || "active",
+  };
+  await apiJson("/backoffice/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  await loadBackoffice();
+}
+
+async function runDeterminismAudit() {
+  const data = await apiJson("/backoffice/determinism-audit");
+  messagesEl.innerHTML = `<article class="message"><div class="message-header"><strong>Deterministic control audit</strong><small>AI vs rule boundary</small></div><div class="message-content"><p>${escapeHtml(data.summary || "")}</p><div class="trace-grid">${(data.checks || []).map((c) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(c.area)}</strong><span class="status-badge">${escapeHtml(c.status)}</span></div><p><b>${escapeHtml(c.type)}</b> — ${escapeHtml(c.reason)}</p></article>`).join("")}</div><p class="helper-text">${escapeHtml(data.recommendation || "")}</p></div></article>`;
+}
+
+async function loadCostSummary() {
+  const data = await apiJson("/costs/summary?limit=300");
+  const summary = data.summary || {};
+  const rows = (data.runs || []).map((r) => `<tr><td>${escapeHtml(r.run_type || "")}</td><td>${escapeHtml(r.run_id || "")}</td><td>${escapeHtml(String(r.duration_ms || ""))}</td><td>${escapeHtml(String(r.estimated_input_tokens || 0))}</td><td>${escapeHtml(String(r.estimated_output_tokens || 0))}</td><td>$${escapeHtml(String(r.estimated_cost_usd || 0))}</td></tr>`).join("");
+  messagesEl.innerHTML = `
+    <div class="dashboard-grid compact">
+      <article class="kpi-card"><span>Runs</span><strong>${escapeHtml(String(summary.runs || 0))}</strong><small>Trace sample</small></article>
+      <article class="kpi-card"><span>Estimated tokens</span><strong>${escapeHtml(String((summary.estimated_input_tokens || 0) + (summary.estimated_output_tokens || 0)))}</strong><small>input + output</small></article>
+      <article class="kpi-card"><span>Estimated cost</span><strong>$${escapeHtml(String(summary.estimated_cost_usd || 0))}</strong><small>configurable estimate</small></article>
+    </div>
+    <article class="message"><div class="message-header"><strong>Cost and token estimates</strong><small>${escapeHtml((summary.pricing || {}).note || "")}</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Type</th><th>Run ID</th><th>Latency ms</th><th>Input tok</th><th>Output tok</th><th>Cost</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>`;
+}
+
+
+document.querySelectorAll(".mode-button").forEach((button) => button.classList.toggle("active", button.dataset.mode === mode));
   if (homeControlsEl) homeControlsEl.classList.toggle("hidden", mode !== "home");
   if (wizardControlsEl) wizardControlsEl.classList.toggle("hidden", mode !== "wizard");
   if (deploymentControlsEl) deploymentControlsEl.classList.toggle("hidden", mode !== "deployment");
@@ -233,6 +306,7 @@ function setMode(mode) {
   if (otelControlsEl) otelControlsEl.classList.toggle("hidden", mode !== "otel");
   if (redteamControlsEl) redteamControlsEl.classList.toggle("hidden", mode !== "redteam");
   if (portfolioControlsEl) portfolioControlsEl.classList.toggle("hidden", mode !== "portfolio");
+  if (backofficeControlsEl) backofficeControlsEl.classList.toggle("hidden", mode !== "backoffice");
   // Keep the composer visible in every section. For non-chat pages it acts as a contextual page copilot,
   // so the UI never feels like a static black box.
   composerEl.classList.remove("hidden");
@@ -261,6 +335,7 @@ function setMode(mode) {
   else if (mode === "evidence") loadEvidenceDocuments();
   else if (mode === "experiments") loadExperiments();
   else if (mode === "security") loadSecurityConfig();
+  else if (mode === "backoffice") loadBackoffice();
   else renderConversationMessages();
 }
 
@@ -1800,6 +1875,73 @@ composerEl.addEventListener("submit", async (event) => {
 
 inputEl.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); composerEl.requestSubmit(); } });
 clearButton.addEventListener("click", clearMessages);
+
+async function loadBackoffice() {
+  try {
+    const [usersData, rolesData] = await Promise.all([
+      apiJson("/backoffice/users"),
+      apiJson("/backoffice/roles"),
+    ]);
+    const users = usersData.users || [];
+    const roles = rolesData.roles || {};
+    const roleCards = Object.entries(roles).map(([role, perms]) => `
+      <article class="trace-card">
+        <div class="trace-card-head"><strong>${escapeHtml(role)}</strong><span class="status-badge">${(perms || []).length} permissions</span></div>
+        <p>${(perms || []).slice(0, 10).map(escapeHtml).join(", ")}${(perms || []).length > 10 ? "…" : ""}</p>
+      </article>`).join("");
+    const rows = users.map((u) => `
+      <tr>
+        <td>${escapeHtml(u.username || "")}</td>
+        <td>${escapeHtml(u.display_name || "")}</td>
+        <td>${escapeHtml(u.email || "")}</td>
+        <td><select class="inline-role-select" data-username="${escapeHtml(u.username || "")}">${["admin","analyst","reviewer","viewer"].map((r) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+        <td>${escapeHtml(u.status || "active")}</td>
+        <td><button class="secondary small-button backoffice-apply-role" data-username="${escapeHtml(u.username || "")}">Apply</button></td>
+      </tr>`).join("");
+    messagesEl.innerHTML = `
+      <div class="dashboard-grid compact">
+        <article class="kpi-card"><span>Total users</span><strong>${escapeHtml(String(usersData.total_users || users.length))}</strong><small>Backoffice directory</small></article>
+        <article class="kpi-card"><span>Admin users</span><strong>${escapeHtml(String((usersData.role_counts || {}).admin || 0))}</strong><small>Full permissions</small></article>
+        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "API-key" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
+      </div>
+      <article class="message"><div class="message-header"><strong>User management</strong><small>role changes are audited</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>
+      <h3>Role permissions</h3><div class="trace-grid">${roleCards}</div>`;
+  } catch (error) {
+    messagesEl.innerHTML = `<div class="empty-state"><strong>Backoffice error</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+async function createBackofficeUserFromForm() {
+  const payload = {
+    username: document.getElementById("backofficeUsername")?.value || "",
+    display_name: document.getElementById("backofficeDisplayName")?.value || "",
+    email: document.getElementById("backofficeEmail")?.value || "",
+    role: document.getElementById("backofficeRole")?.value || "viewer",
+    status: document.getElementById("backofficeStatus")?.value || "active",
+  };
+  await apiJson("/backoffice/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  await loadBackoffice();
+}
+
+async function runDeterminismAudit() {
+  const data = await apiJson("/backoffice/determinism-audit");
+  messagesEl.innerHTML = `<article class="message"><div class="message-header"><strong>Deterministic control audit</strong><small>AI vs rule boundary</small></div><div class="message-content"><p>${escapeHtml(data.summary || "")}</p><div class="trace-grid">${(data.checks || []).map((c) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(c.area)}</strong><span class="status-badge">${escapeHtml(c.status)}</span></div><p><b>${escapeHtml(c.type)}</b> — ${escapeHtml(c.reason)}</p></article>`).join("")}</div><p class="helper-text">${escapeHtml(data.recommendation || "")}</p></div></article>`;
+}
+
+async function loadCostSummary() {
+  const data = await apiJson("/costs/summary?limit=300");
+  const summary = data.summary || {};
+  const rows = (data.runs || []).map((r) => `<tr><td>${escapeHtml(r.run_type || "")}</td><td>${escapeHtml(r.run_id || "")}</td><td>${escapeHtml(String(r.duration_ms || ""))}</td><td>${escapeHtml(String(r.estimated_input_tokens || 0))}</td><td>${escapeHtml(String(r.estimated_output_tokens || 0))}</td><td>$${escapeHtml(String(r.estimated_cost_usd || 0))}</td></tr>`).join("");
+  messagesEl.innerHTML = `
+    <div class="dashboard-grid compact">
+      <article class="kpi-card"><span>Runs</span><strong>${escapeHtml(String(summary.runs || 0))}</strong><small>Trace sample</small></article>
+      <article class="kpi-card"><span>Estimated tokens</span><strong>${escapeHtml(String((summary.estimated_input_tokens || 0) + (summary.estimated_output_tokens || 0)))}</strong><small>input + output</small></article>
+      <article class="kpi-card"><span>Estimated cost</span><strong>$${escapeHtml(String(summary.estimated_cost_usd || 0))}</strong><small>configurable estimate</small></article>
+    </div>
+    <article class="message"><div class="message-header"><strong>Cost and token estimates</strong><small>${escapeHtml((summary.pricing || {}).note || "")}</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Type</th><th>Run ID</th><th>Latency ms</th><th>Input tok</th><th>Output tok</th><th>Cost</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>`;
+}
+
+
 document.querySelectorAll(".mode-button").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.mode)));
 
 if (conversationSelect) conversationSelect.addEventListener("change", () => loadConversation(conversationSelect.value));
@@ -1935,6 +2077,11 @@ if (loadRedteamCasesButton) loadRedteamCasesButton.addEventListener("click", loa
 if (runRedteamButton) runRedteamButton.addEventListener("click", () => runRedteamTests().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Red-team run error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (loadPortfolioTourButton) loadPortfolioTourButton.addEventListener("click", loadPortfolioTour);
 if (loadPortfolioCaseButton) loadPortfolioCaseButton.addEventListener("click", () => loadPortfolioCaseStudy().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Portfolio case study error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (refreshBackofficeButton) refreshBackofficeButton.addEventListener("click", loadBackoffice);
+if (createBackofficeUserButton) createBackofficeUserButton.addEventListener("click", () => createBackofficeUserFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>User create error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (determinismAuditButton) determinismAuditButton.addEventListener("click", () => runDeterminismAudit().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Control audit error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+if (costSummaryButton) costSummaryButton.addEventListener("click", () => loadCostSummary().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Cost summary error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
+document.addEventListener("click", (event) => { const apply = event.target.closest(".backoffice-apply-role"); if (apply) { const select = document.querySelector(`.inline-role-select[data-username="${apply.dataset.username}"]`); apiJson(`/backoffice/users/${encodeURIComponent(apply.dataset.username)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: select ? select.value : "viewer" }) }).then(loadBackoffice).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Role update error</strong><p>${escapeHtml(error.message)}</p></div>`; }); } });
 document.addEventListener("click", (event) => { const approve = event.target.closest(".automation-approve"); if (approve) transitionAutomationAction(approve.dataset.actionId, "approve").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation approval error</strong><p>${escapeHtml(error.message)}</p></div>`; }); const execute = event.target.closest(".automation-execute"); if (execute) transitionAutomationAction(execute.dataset.actionId, "execute").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation execution error</strong><p>${escapeHtml(error.message)}</p></div>`; }); });
 
 setMode("home");

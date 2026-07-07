@@ -12,8 +12,10 @@ from src.chat_store import ChatStore
 from src.projects.project_store import ProjectStore
 from src.reviews.review_store import ReviewStore
 from src.reports.report_generator import ReportGenerator
+from src.reports.quality_gates import ReportQualityGate
 from src.prompts.prompt_registry import PromptRegistry
 from src.observability.performance import PerformanceAnalytics
+from src.observability.costs import CostTracker
 from src.audit.audit_logger import AuditLogger
 from src.security.auth import UserContext, permission_dependency, roles_overview, auth_enabled
 from src.db.database import database
@@ -30,6 +32,7 @@ from src.observability.otel import OTelTraceAdapter
 from src.tools.registry import ToolRegistry
 from src.documents.lifecycle import DocumentLifecycleStore
 from src.security.red_team import RedTeamLab
+from src.security.user_directory import UserDirectory
 from src.portfolio.demo_assets import product_tour, portfolio_case_study
 from src.retrieval.metrics import retrieval_metrics
 from src.agent.structured_outputs import AgentRunResponse
@@ -105,6 +108,9 @@ otel_adapter = OTelTraceAdapter(trace_logger)
 tool_registry = ToolRegistry()
 document_lifecycle = DocumentLifecycleStore()
 red_team_lab = RedTeamLab(guardrails)
+user_directory = UserDirectory()
+report_quality_gate = ReportQualityGate()
+cost_tracker = CostTracker(trace_logger)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -131,7 +137,7 @@ def health() -> Dict[str, Any]:
 
 
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
+def chat(request: ChatRequest, user: UserContext = Depends(permission_dependency("chat"))) -> ChatResponse:
     preview = " ".join(message.content for message in request.messages if message.role == "user")[-500:]
     run_id = trace_logger.start_run("normal_chat", {"question": preview, "message_count": len(request.messages)})
     try:
@@ -172,7 +178,7 @@ def rag_metadata() -> RagMetadataResponse:
 
 
 @app.post("/rag/chat", response_model=RagChatResponse)
-def rag_chat(request: RagChatRequest) -> RagChatResponse:
+def rag_chat(request: RagChatRequest, user: UserContext = Depends(permission_dependency("chat"))) -> RagChatResponse:
     run_id = trace_logger.start_run(
         "rag_chat",
         {
@@ -226,7 +232,7 @@ def rag_chat(request: RagChatRequest) -> RagChatResponse:
 
 
 @app.post("/agent/analyze", response_model=AgentRunResponse)
-def agent_analyze(request: AgentAnalyzeRequest) -> AgentRunResponse:
+def agent_analyze(request: AgentAnalyzeRequest, user: UserContext = Depends(permission_dependency("analyze"))) -> AgentRunResponse:
     try:
         metadata_filters = request.filters.cleaned() if request.filters else {}
         return agent.analyze(
@@ -257,6 +263,7 @@ async def upload_document(
     legal_status: str = Form("reference"),
     topics: str = Form("custom"),
     official: bool = Form(False),
+    user: UserContext = Depends(permission_dependency("upload")),
 ) -> DocumentUploadResponse:
     run_id = trace_logger.start_run("document_upload", {"title": title, "filename": file.filename})
     try:
@@ -278,7 +285,7 @@ async def upload_document(
             official=official,
         )
         trace_logger.end_run(run_id, status="success", output=result)
-        audit_logger.log("document_uploaded", resource_type="document", resource_id=result.get("source_id"), details={"title": title, "chunks_indexed": result.get("chunks_indexed")})
+        audit_logger.log("document_uploaded", actor=user.username, role=user.role, resource_type="document", resource_id=result.get("source_id"), details={"title": title, "chunks_indexed": result.get("chunks_indexed")})
         return DocumentUploadResponse(**result)
     except Exception as exc:
         trace_logger.end_run(run_id, status="error", error=str(exc))
@@ -365,7 +372,7 @@ def eval_cases() -> List[Dict[str, Any]]:
 
 
 @app.post("/evals/run")
-def eval_run(request: EvaluationRunRequest) -> Dict[str, Any]:
+def eval_run(request: EvaluationRunRequest, user: UserContext = Depends(permission_dependency("run_evals"))) -> Dict[str, Any]:
     run_id = trace_logger.start_run("evaluation", {"case_ids": request.case_ids})
     try:
         result = run_evaluation(case_ids=request.case_ids or None, save=request.save)
@@ -451,7 +458,7 @@ def auth_me(user: UserContext = Depends(permission_dependency("read"))) -> Dict[
     }
 
 @app.post("/demo/workspace")
-def seed_demo(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
+def seed_demo(user: UserContext = Depends(permission_dependency("manage_settings"))) -> Dict[str, Any]:
     # In local mode this is intentionally available to simplify portfolio demos.
     # When AUTH_ENABLED=true, restrict it to admin through role permissions later.
     result = seed_demo_workspace(project_store, review_store, report_generator, trace_logger, chat_store, audit_logger)
@@ -817,7 +824,7 @@ def humanize(value: str) -> str:
 # ---------------------------------------------------------------------------
 
 @app.post("/projects")
-def create_project(request: ProjectCreateRequest) -> Dict[str, Any]:
+def create_project(request: ProjectCreateRequest, user: UserContext = Depends(permission_dependency("manage_projects"))) -> Dict[str, Any]:
     project = project_store.create_project(request.model_dump())
     audit_logger.log("project_created", resource_type="project", resource_id=project.get("project_id"), details={"name": project.get("name")})
     return project
@@ -837,7 +844,7 @@ def get_project(project_id: str) -> Dict[str, Any]:
 
 
 @app.patch("/projects/{project_id}")
-def update_project(project_id: str, request: ProjectUpdateRequest) -> Dict[str, Any]:
+def update_project(project_id: str, request: ProjectUpdateRequest, user: UserContext = Depends(permission_dependency("manage_projects"))) -> Dict[str, Any]:
     try:
         return project_store.update_project(project_id, request.model_dump(exclude_unset=True))
     except FileNotFoundError as exc:
@@ -845,7 +852,7 @@ def update_project(project_id: str, request: ProjectUpdateRequest) -> Dict[str, 
 
 
 @app.delete("/projects/{project_id}")
-def delete_project(project_id: str) -> Dict[str, Any]:
+def delete_project(project_id: str, user: UserContext = Depends(permission_dependency("manage_projects"))) -> Dict[str, Any]:
     deleted = project_store.delete_project(project_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -853,7 +860,7 @@ def delete_project(project_id: str) -> Dict[str, Any]:
 
 
 @app.post("/projects/{project_id}/analyze", response_model=AgentRunResponse)
-def analyze_project(project_id: str, request: ProjectAnalyzeRequest) -> AgentRunResponse:
+def analyze_project(project_id: str, request: ProjectAnalyzeRequest, user: UserContext = Depends(permission_dependency("analyze"))) -> AgentRunResponse:
     project = project_store.get_project(project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -881,7 +888,7 @@ def analyze_project(project_id: str, request: ProjectAnalyzeRequest) -> AgentRun
 
 
 @app.post("/reviews")
-def create_review(request: ReviewCreateRequest) -> Dict[str, Any]:
+def create_review(request: ReviewCreateRequest, user: UserContext = Depends(permission_dependency("manage_reviews"))) -> Dict[str, Any]:
     review = review_store.create_review(request.model_dump())
     if review.get("project_id"):
         project_store.add_review(review["project_id"], review)
@@ -918,31 +925,34 @@ def _transition_review(review_id: str, action: str, request: ReviewTransitionReq
 
 
 @app.post("/reviews/{review_id}/approve")
-def approve_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+def approve_review(review_id: str, request: ReviewTransitionRequest, user: UserContext = Depends(permission_dependency("manage_reviews"))) -> Dict[str, Any]:
     return _transition_review(review_id, "approve", request)
 
 
 @app.post("/reviews/{review_id}/reject")
-def reject_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+def reject_review(review_id: str, request: ReviewTransitionRequest, user: UserContext = Depends(permission_dependency("manage_reviews"))) -> Dict[str, Any]:
     return _transition_review(review_id, "reject", request)
 
 
 @app.post("/reviews/{review_id}/request-changes")
-def request_review_changes(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+def request_review_changes(review_id: str, request: ReviewTransitionRequest, user: UserContext = Depends(permission_dependency("manage_reviews"))) -> Dict[str, Any]:
     return _transition_review(review_id, "request_changes", request)
 
 
 @app.post("/reviews/{review_id}/finalize")
-def finalize_review(review_id: str, request: ReviewTransitionRequest) -> Dict[str, Any]:
+def finalize_review(review_id: str, request: ReviewTransitionRequest, user: UserContext = Depends(permission_dependency("manage_reviews"))) -> Dict[str, Any]:
     return _transition_review(review_id, "finalize", request)
 
 
 @app.post("/reports")
-def create_report(request: ReportCreateRequest) -> Dict[str, Any]:
+def create_report(request: ReportCreateRequest, user: UserContext = Depends(permission_dependency("generate_reports"))) -> Dict[str, Any]:
     payload = dict(request.payload or {})
     payload.setdefault("project_id", request.project_id)
     payload.setdefault("trace_id", request.trace_id)
     payload.setdefault("title", request.title)
+    payload.setdefault("prompt_versions", prompt_registry.get_active_versions())
+    trace_exists = bool(payload.get("trace_id") and trace_logger.get_trace(str(payload.get("trace_id"))))
+    payload["quality_gate"] = report_quality_gate.evaluate(payload, trace_exists=trace_exists)
     report = report_generator.create_report(payload, fmt=request.format)
     if request.project_id:
         project_store.add_report(request.project_id, report)
@@ -975,7 +985,7 @@ def active_prompts() -> Dict[str, str]:
 
 
 @app.post("/prompts")
-def create_prompt_version(request: PromptCreateRequest) -> Dict[str, Any]:
+def create_prompt_version(request: PromptCreateRequest, user: UserContext = Depends(permission_dependency("manage_prompts"))) -> Dict[str, Any]:
     try:
         prompt = prompt_registry.create_prompt_version(request.model_dump())
         audit_logger.log("prompt_version_created", resource_type="prompt", resource_id=f"{request.name}:{request.version}", details={"name": request.name, "version": request.version})
@@ -985,7 +995,7 @@ def create_prompt_version(request: PromptCreateRequest) -> Dict[str, Any]:
 
 
 @app.post("/prompts/activate")
-def activate_prompt(request: PromptActivateRequest) -> Dict[str, Any]:
+def activate_prompt(request: PromptActivateRequest, user: UserContext = Depends(permission_dependency("manage_prompts"))) -> Dict[str, Any]:
     try:
         result = prompt_registry.set_active(request.name, request.version)
         audit_logger.log("prompt_version_activated", resource_type="prompt", resource_id=f"{request.name}:{request.version}", details={"name": request.name, "version": request.version})
@@ -1201,6 +1211,108 @@ def portfolio_tour_endpoint() -> List[Dict[str, Any]]:
 def portfolio_case_study_endpoint() -> Dict[str, Any]:
     return portfolio_case_study()
 
+
+
+# ---------------------------------------------------------------------------
+# Backoffice, role management, quality gates and cost/token observability
+# ---------------------------------------------------------------------------
+
+@app.get("/backoffice/users")
+def backoffice_users(user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
+    return user_directory.overview()
+
+
+@app.post("/backoffice/users")
+def backoffice_create_user(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
+    try:
+        created = user_directory.create_user(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_logger.log("backoffice_user_created", actor=user.username, role=user.role, resource_type="user", resource_id=created.get("username"), details={"role": created.get("role")})
+    return created
+
+
+@app.patch("/backoffice/users/{username}")
+def backoffice_update_user(username: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
+    try:
+        updated = user_directory.update_user(username, payload)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="User not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_logger.log("backoffice_user_updated", actor=user.username, role=user.role, resource_type="user", resource_id=updated.get("username"), details={"role": updated.get("role"), "status": updated.get("status")})
+    return updated
+
+
+@app.delete("/backoffice/users/{username}")
+def backoffice_delete_user(username: str, user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
+    deleted = user_directory.delete_user(username)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="User not found")
+    audit_logger.log("backoffice_user_deleted", actor=user.username, role=user.role, resource_type="user", resource_id=username)
+    return {"deleted": True, "username": username}
+
+
+@app.get("/backoffice/roles")
+def backoffice_roles(user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
+    return {"roles": roles_overview(), "users": user_directory.overview()}
+
+
+@app.get("/backoffice/determinism-audit")
+def backoffice_determinism_audit(user: UserContext = Depends(permission_dependency("manage_settings"))) -> Dict[str, Any]:
+    """Review what is deterministic by design vs. dynamic.
+
+    Deterministic controls are required for permissions, report gates, audit and
+    safety. What we want to avoid is fake hard-coded product output. This endpoint
+    makes that boundary explicit for portfolio reviews.
+    """
+    checks = [
+        {"area": "RBAC permissions", "type": "deterministic_control", "status": "expected", "reason": "Authorization must be rule-based and auditable."},
+        {"area": "Report quality gates", "type": "deterministic_control", "status": "expected", "reason": "Finalization gates should not rely on LLM judgement."},
+        {"area": "Audit logging", "type": "deterministic_control", "status": "expected", "reason": "Sensitive actions are logged with fixed event schemas."},
+        {"area": "RAG retrieval", "type": "dynamic_runtime_data", "status": "ok", "reason": "Sources come from Qdrant and current metadata filters."},
+        {"area": "Dashboard statistics", "type": "dynamic_runtime_data", "status": "ok", "reason": "Metrics are computed from traces/projects/reviews/reports/audit logs."},
+        {"area": "Cost estimates", "type": "dynamic_estimate", "status": "ok", "reason": "Costs are estimated from saved traces and configurable pricing."},
+        {"area": "Demo workspace", "type": "seed_data", "status": "clearly_marked", "reason": "Demo data exists only for portfolio walkthroughs and is loaded explicitly."},
+    ]
+    return {
+        "summary": "The project keeps deterministic logic for governance controls and uses live runtime data for product outputs. Demo data is explicitly marked as seed data.",
+        "checks": checks,
+        "recommendation": "Do not replace RBAC, audit or quality gates with LLM decisions. Keep LLMs for analysis, extraction, summarization and reranking only.",
+    }
+
+
+@app.get("/costs/summary")
+def costs_summary(limit: int = 200, run_type: str = "", user: UserContext = Depends(permission_dependency("view_costs"))) -> Dict[str, Any]:
+    return cost_tracker.summarize(limit=limit, run_type=run_type)
+
+
+@app.get("/reports/{report_id}/quality-gate")
+def report_quality_gate_endpoint(report_id: str, user: UserContext = Depends(permission_dependency("generate_reports"))) -> Dict[str, Any]:
+    try:
+        index = report_generator.get_report_index(report_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Report not found") from exc
+    payload = dict(index)
+    trace_exists = bool(payload.get("trace_id") and trace_logger.get_trace(str(payload.get("trace_id"))))
+    gate = payload.get("quality_gate") or report_quality_gate.evaluate(payload, trace_exists=trace_exists)
+    return {"report_id": report_id, "quality_gate": gate}
+
+
+@app.post("/reports/{report_id}/finalize")
+def finalize_report(report_id: str, user: UserContext = Depends(permission_dependency("generate_reports"))) -> Dict[str, Any]:
+    try:
+        index = report_generator.get_report_index(report_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Report not found") from exc
+    gate = index.get("quality_gate") or report_quality_gate.evaluate(index, trace_exists=bool(index.get("trace_id") and trace_logger.get_trace(str(index.get("trace_id")))))
+    try:
+        finalized = report_generator.finalize_report(report_id, gate)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "quality_gate": gate}) from exc
+    audit_logger.log("report_finalized", actor=user.username, role=user.role, resource_type="report", resource_id=report_id, details={"quality_gate": gate.get("status")})
+    return finalized
+
 # ---------------------------------------------------------------------------
 # Guided assessment wizard and production deployment support
 # ---------------------------------------------------------------------------
@@ -1326,7 +1438,9 @@ def create_wizard_report(session_id: str, request: WizardReportRequest) -> Dict[
         "sources": analysis.get("sources") or [],
         "tool_calls": analysis.get("tool_calls") or [],
         "grounding": analysis.get("grounding") or {},
+        "prompt_versions": prompt_registry.get_active_versions(),
     }
+    payload["quality_gate"] = report_quality_gate.evaluate(payload, trace_exists=bool(payload.get("trace_id") and trace_logger.get_trace(str(payload.get("trace_id")))))
     report = report_generator.create_report(payload, fmt=request.format)
     if session.get("project_id"):
         project_store.add_report(session["project_id"], report)

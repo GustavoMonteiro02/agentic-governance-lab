@@ -30,10 +30,14 @@ class ReportGenerator:
             "filename": filename,
             "path": str(path),
             "created_at": now,
+            "updated_at": now,
             "project_id": payload.get("project_id"),
             "trace_id": payload.get("trace_id"),
             "title": payload.get("title") or "AI governance report",
             "media_type": media_type,
+            "status": payload.get("status") or "draft",
+            "quality_gate": payload.get("quality_gate"),
+            "quality_gate_status": (payload.get("quality_gate") or {}).get("status"),
         }
         (self.base_dir / f"{report_id}.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
         return index
@@ -48,6 +52,25 @@ class ReportGenerator:
             if len(items) >= limit:
                 break
         return items
+
+
+    def get_report_index(self, report_id: str) -> Dict[str, Any]:
+        index_path = self.base_dir / f"{report_id}.json"
+        if not index_path.exists():
+            raise FileNotFoundError(report_id)
+        return json.loads(index_path.read_text(encoding="utf-8"))
+
+    def update_report_index(self, report_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        index = self.get_report_index(report_id)
+        index.update(updates)
+        index["updated_at"] = time.time()
+        (self.base_dir / f"{report_id}.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+        return index
+
+    def finalize_report(self, report_id: str, quality_gate: Dict[str, Any]) -> Dict[str, Any]:
+        if not quality_gate.get("can_finalize"):
+            raise ValueError("Report quality gate failed; cannot finalize.")
+        return self.update_report_index(report_id, {"status": "finalized", "quality_gate": quality_gate, "quality_gate_status": quality_gate.get("status")})
 
     def get_report_file(self, report_id: str) -> Tuple[str, str, str]:
         index_path = self.base_dir / f"{report_id}.json"
@@ -119,7 +142,8 @@ class ReportGenerator:
         lines.extend(["", "## Sources"])
         if sources:
             for source in sources:
-                lines.append(f"- [{source.get('label')}] {source.get('title')} — {source.get('source_id')} · score={source.get('hybrid_score', source.get('score', 'n/a'))}")
+                citation = source.get('citation') or f"{source.get('title')} — {source.get('source_id')}"
+                lines.append(f"- [{source.get('label')}] {citation} · score={source.get('hybrid_score', source.get('score', 'n/a'))}")
         else:
             lines.append("- No sources retrieved.")
         lines.extend(["", "## Tool calls"])

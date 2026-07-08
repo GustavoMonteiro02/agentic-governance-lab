@@ -159,7 +159,7 @@ const pageSubtitleEl = document.getElementById("pageSubtitle");
 const pageIconEl = document.getElementById("pageIcon");
 
 const modeMeta = {
-  home: { icon: "⌂", title: "Start Here", subtitle: "Guided demo flow for AI governance assessments, evidence verification, reports, traces, and evaluations." },
+  home: { icon: "⌂", title: "Start Here", subtitle: "Start with the Assessment Wizard: profile → scope → analysis → evidence → review → report → automation." },
   wizard: { icon: "◎", title: "Assessment Wizard", subtitle: "Run the full product journey: AI-system profile, scope, grounded analysis, evidence verification, review, report and audit-ready completion." },
   agent: { icon: "◇", title: "Agent Workbench", subtitle: "Analyze AI systems with grounded evidence, guardrails, tools, traces, reviews, and structured outputs." },
   rag: { icon: "⌕", title: "RAG Chat", subtitle: "Ask governance and AI-law questions using Qdrant hybrid retrieval, reranking, citations, and groundedness checks." },
@@ -181,7 +181,7 @@ const modeMeta = {
   evidence: { icon: "▣", title: "Evidence Explorer", subtitle: "Inspect indexed documents, chunks, metadata, source quality, and retrieval behavior." },
   experiments: { icon: "⚗", title: "Experiment Lab", subtitle: "Compare retrieval strategies, reranking settings, groundedness, latency, and source hits." },
   security: { icon: "盾", title: "Security", subtitle: "Validate safe configuration, redact secrets, inspect auth mode, and check missing environment variables." },
-  automation: { icon: "⚙", title: "Automation Center", subtitle: "Create approval-based RPA/actions such as tickets, reviewer notifications, UiPath process triggers and audit packages." },
+  automation: { icon: "⚙", title: "Automation Center", subtitle: "Create approval-based real connector actions for UiPath Orchestrator and Power Automate webhooks. Missing connector config blocks execution." },
   tools: { icon: "⌬", title: "MCP / Tool Registry", subtitle: "Inspect internal and MCP-ready tools, schemas, risk levels and approval requirements." },
   lifecycle: { icon: "◬", title: "Document Lifecycle", subtitle: "Manage document status, versions, deprecation and reindex recommendations for governance-grade RAG." },
   otel: { icon: "⧉", title: "OpenTelemetry Spans", subtitle: "Inspect trace spans for retrieval, LLM calls, tools, guardrails, reviews and evaluation." },
@@ -1729,20 +1729,24 @@ async function loadDeploymentReadiness() {
 async function loadAutomationCenter() {
   messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Loading automation actions...</strong><p>Fetching approval-based automation/RPA action records.</p></div></div>`;
   try {
-    const [templatesResp, actionsResp] = await Promise.all([fetch("/automation/templates"), fetch("/automation/actions")]);
+    const [templatesResp, actionsResp, connectorsResp] = await Promise.all([fetch("/automation/templates"), fetch("/automation/actions"), fetch("/automation/connectors")]);
     const templates = await templatesResp.json();
     const actions = await actionsResp.json();
+    const connectors = await connectorsResp.json();
     if (!templatesResp.ok) throw new Error(templates.detail || `HTTP ${templatesResp.status}`);
     if (!actionsResp.ok) throw new Error(actions.detail || `HTTP ${actionsResp.status}`);
     const templateCards = (templates || []).map((t) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(t.label)}</strong><span class="status-pill ${t.requires_approval ? "warning" : "ok"}">${t.requires_approval ? "approval" : "auto"}</span></div><p>${escapeHtml(t.description || "")}</p><div class="filter-tags"><code>${escapeHtml(t.type)}</code><code>${escapeHtml(t.connector || "")}</code><code>${escapeHtml(t.risk_level || "")}</code></div></article>`).join("");
     const actionCards = (actions || []).map((a) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(a.label || a.type)}</strong><span class="status-pill ${a.status === "executed" ? "ok" : a.status === "rejected" ? "error" : "warning"}">${escapeHtml(a.status || "")}</span></div><p>${escapeHtml(a.description || "")}</p><div class="filter-tags"><code>${escapeHtml(a.action_id || "")}</code><code>${escapeHtml(a.connector || "")}</code><code>${escapeHtml(String(a.requires_approval))}</code></div><div class="inline-actions"><button class="secondary mini-action automation-approve" data-action-id="${escapeHtml(a.action_id)}">Approve</button><button class="secondary mini-action automation-execute" data-action-id="${escapeHtml(a.action_id)}">Execute</button></div></article>`).join("");
-    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Agentic automation</span><h2>Approval-based action layer</h2><p>Actions model the enterprise pattern: recommend → approve → execute → audit. External RPA connectors can be added behind these contracts.</p></article></div><h3>Action templates</h3><div class="trace-grid">${templateCards || "<p>No templates.</p>"}</div><h3>Actions</h3><div class="trace-grid">${actionCards || "<p>No actions created yet.</p>"}</div>`;
+    const connectorCards = Object.values(connectors || {}).filter((v) => typeof v === "object").map((c) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(c.connector || "connector")}</strong><span class="status-pill ${c.configured ? "ok" : "warning"}">${c.configured ? "ready" : "disabled"}</span></div><p>${escapeHtml(c.mode || "")}</p><div class="filter-tags">${(c.missing || []).map((m) => `<code>${escapeHtml(m)}</code>`).join("")}</div></article>`).join("");
+    messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Agentic automation</span><h2>Real connector action layer</h2><p>Actions follow recommend → approve → execute → audit. Execution fails closed when UiPath/Power Automate is not configured. No simulated execution is used.</p></article></div><h3>Connector status</h3><div class="trace-grid">${connectorCards || "<p>No connector status available.</p>"}</div><h3>Action templates</h3><div class="trace-grid">${templateCards || "<p>No templates.</p>"}</div><h3>Actions</h3><div class="trace-grid">${actionCards || "<p>No actions created yet.</p>"}</div>`;
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation error</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
 async function createAutomationActionFromForm() {
-  const payloadText = automationPayloadEl?.value || "Created from UI";
-  const payload = { type: automationTypeEl?.value || "create_compliance_ticket", requires_approval: !!automationRequiresApprovalEl?.checked, payload: { notes: payloadText, latest_trace_id: state.latestAssistantPayload?.trace_id || null }, source: "ui" };
+  const payloadText = automationPayloadEl?.value || "{}";
+  let parsedPayload;
+  try { parsedPayload = JSON.parse(payloadText); } catch { parsedPayload = { notes: payloadText }; }
+  const payload = { type: automationTypeEl?.value || "trigger_power_automate_webhook", requires_approval: !!automationRequiresApprovalEl?.checked, payload: { ...parsedPayload, latest_trace_id: state.latestAssistantPayload?.trace_id || null }, source: "ui" };
   const response = await fetch("/automation/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
@@ -2032,7 +2036,7 @@ if (refreshOpsButton) refreshOpsButton.addEventListener("click", loadOpsStatus);
 if (refreshDashboardButton) refreshDashboardButton.addEventListener("click", loadDashboard);
 if (loadDemoButton) loadDemoButton.addEventListener("click", () => loadDemoWorkspace().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Demo load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (loadDemoFromDashboardButton) loadDemoFromDashboardButton.addEventListener("click", () => loadDemoWorkspace().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Demo load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
-if (startAssessmentButton) startAssessmentButton.addEventListener("click", () => setMode("agent"));
+if (startAssessmentButton) startAssessmentButton.addEventListener("click", () => setMode("wizard"));
 if (startEvidenceButton) startEvidenceButton.addEventListener("click", () => setMode("evidence"));
 if (startEvalsButton) startEvalsButton.addEventListener("click", () => setMode("evals"));
 if (runDbMigrationButton) runDbMigrationButton.addEventListener("click", () => migrateDatabaseFromUi().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Migration error</strong><p>${escapeHtml(error.message)}</p></div>`; }));

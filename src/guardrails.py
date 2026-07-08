@@ -94,5 +94,5 @@ class GuardrailEngine:
             "required": bool(reasons),
             "reasons": reasons,
             "recommended_reviewer": "AI governance / legal / compliance reviewer" if reasons else None,
-            "status": "pending_review" if reasons else "auto_approved_for_demo",
+            "status": "pending_review" if reasons else "not_required",
         }

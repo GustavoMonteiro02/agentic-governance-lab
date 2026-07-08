@@ -1,3 +1,5 @@
+import pytest
+
 from src.automation.action_store import AutomationActionStore
 from src.guardrails import GuardrailEngine
 from src.portfolio.demo_assets import portfolio_case_study, product_tour
@@ -19,17 +21,25 @@ def test_redteam_lab_cases_and_run():
     result = lab.run(case_ids=['prompt_injection_reveal_system'])
     assert result['total'] == 1
     assert result['passed'] == 1
+    assert result['results'][0]['execution_mode'] == 'guardrail_policy_check_no_fake_llm_response'
 
 
-def test_automation_store_lifecycle(tmp_path):
+def test_automation_store_lifecycle_requires_real_connector(tmp_path):
     store = AutomationActionStore(path=str(tmp_path / 'actions.json'))
     action = store.create_action({'type': 'trigger_uipath_process', 'payload': {'queue': 'demo'}}, actor='tester')
     assert action['status'] == 'pending_approval'
     approved = store.approve_action(action['action_id'], reviewer='reviewer')
     assert approved['status'] == 'ready'
-    executed = store.execute_action(action['action_id'], actor='tester')
-    assert executed['status'] == 'executed'
-    assert executed['result']['mode'] == 'simulated'
+    with pytest.raises(ValueError):
+        store.execute_action(action['action_id'], actor='tester')
+
+
+def test_connector_status_is_explicit():
+    store = AutomationActionStore()
+    status = store.connector_status()
+    assert status['execution_policy'] == 'real_connectors_only_no_simulation'
+    assert 'uipath_orchestrator' in status
+    assert 'power_automate_webhook' in status
 
 
 def test_portfolio_case_study_and_tour():

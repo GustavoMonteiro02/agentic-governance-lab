@@ -49,6 +49,8 @@ from src.observability.tracing import TraceLogger
 from src.providers.gemini_provider import GeminiProvider
 from src.rag.loaders import load_sources
 from src.rag.pipeline import RagPipeline
+from src.routes.automation import router as automation_router
+from src.routes.backoffice import router as backoffice_router
 from src.schemas import (
     AgentAnalyzeRequest,
     ChatRequest,
@@ -114,6 +116,9 @@ cost_tracker = CostTracker(trace_logger)
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+app.include_router(automation_router)
+app.include_router(backoffice_router)
 
 
 @app.get("/", include_in_schema=False)
@@ -1088,53 +1093,7 @@ def agent_analyze_stream(request: AgentAnalyzeRequest) -> StreamingResponse:
 # document lifecycle, red-team lab and portfolio/demo packaging.
 # ---------------------------------------------------------------------------
 
-@app.get("/automation/templates")
-def automation_templates(user: UserContext = Depends(permission_dependency("view_tools"))) -> List[Dict[str, Any]]:
-    return automation_store.templates()
-
-
-@app.get("/automation/actions")
-def automation_actions(status: str = "", limit: int = 100, user: UserContext = Depends(permission_dependency("read"))) -> List[Dict[str, Any]]:
-    return automation_store.list_actions(status=status or None, limit=limit)
-
-
-@app.post("/automation/actions")
-def create_automation_action(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
-    action = automation_store.create_action(payload, actor=user.username)
-    audit_logger.log("automation_action_created", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action.get("action_id"), details={"type": action.get("type"), "status": action.get("status")})
-    return action
-
-
-@app.post("/automation/actions/{action_id}/approve")
-def approve_automation_action(action_id: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
-    try:
-        action = automation_store.approve_action(action_id, reviewer=payload.get("reviewer") or user.username, notes=payload.get("notes", ""))
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Automation action not found") from exc
-    audit_logger.log("automation_action_approved", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status")})
-    return action
-
-
-@app.post("/automation/actions/{action_id}/reject")
-def reject_automation_action(action_id: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
-    try:
-        action = automation_store.reject_action(action_id, reviewer=payload.get("reviewer") or user.username, notes=payload.get("notes", ""))
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Automation action not found") from exc
-    audit_logger.log("automation_action_rejected", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status")})
-    return action
-
-
-@app.post("/automation/actions/{action_id}/execute")
-def execute_automation_action(action_id: str, user: UserContext = Depends(permission_dependency("manage_automation"))) -> Dict[str, Any]:
-    try:
-        action = automation_store.execute_action(action_id, actor=user.username)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Automation action not found") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    audit_logger.log("automation_action_executed", actor=user.username, role=user.role, resource_type="automation_action", resource_id=action_id, details={"status": action.get("status"), "result": action.get("result")})
-    return action
+# Automation routes moved to src/routes/automation.py
 
 
 @app.get("/otel/summary")
@@ -1213,105 +1172,7 @@ def portfolio_case_study_endpoint() -> Dict[str, Any]:
 
 
 
-# ---------------------------------------------------------------------------
-# Backoffice, role management, quality gates and cost/token observability
-# ---------------------------------------------------------------------------
-
-@app.get("/backoffice/users")
-def backoffice_users(user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
-    return user_directory.overview()
-
-
-@app.post("/backoffice/users")
-def backoffice_create_user(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
-    try:
-        created = user_directory.create_user(payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    audit_logger.log("backoffice_user_created", actor=user.username, role=user.role, resource_type="user", resource_id=created.get("username"), details={"role": created.get("role")})
-    return created
-
-
-@app.patch("/backoffice/users/{username}")
-def backoffice_update_user(username: str, payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
-    try:
-        updated = user_directory.update_user(username, payload)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="User not found") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    audit_logger.log("backoffice_user_updated", actor=user.username, role=user.role, resource_type="user", resource_id=updated.get("username"), details={"role": updated.get("role"), "status": updated.get("status")})
-    return updated
-
-
-@app.delete("/backoffice/users/{username}")
-def backoffice_delete_user(username: str, user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
-    deleted = user_directory.delete_user(username)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="User not found")
-    audit_logger.log("backoffice_user_deleted", actor=user.username, role=user.role, resource_type="user", resource_id=username)
-    return {"deleted": True, "username": username}
-
-
-@app.get("/backoffice/roles")
-def backoffice_roles(user: UserContext = Depends(permission_dependency("manage_users"))) -> Dict[str, Any]:
-    return {"roles": roles_overview(), "users": user_directory.overview()}
-
-
-@app.get("/backoffice/determinism-audit")
-def backoffice_determinism_audit(user: UserContext = Depends(permission_dependency("manage_settings"))) -> Dict[str, Any]:
-    """Review what is deterministic by design vs. dynamic.
-
-    Deterministic controls are required for permissions, report gates, audit and
-    safety. What we want to avoid is fake hard-coded product output. This endpoint
-    makes that boundary explicit for portfolio reviews.
-    """
-    checks = [
-        {"area": "RBAC permissions", "type": "deterministic_control", "status": "expected", "reason": "Authorization must be rule-based and auditable."},
-        {"area": "Report quality gates", "type": "deterministic_control", "status": "expected", "reason": "Finalization gates should not rely on LLM judgement."},
-        {"area": "Audit logging", "type": "deterministic_control", "status": "expected", "reason": "Sensitive actions are logged with fixed event schemas."},
-        {"area": "RAG retrieval", "type": "dynamic_runtime_data", "status": "ok", "reason": "Sources come from Qdrant and current metadata filters."},
-        {"area": "Dashboard statistics", "type": "dynamic_runtime_data", "status": "ok", "reason": "Metrics are computed from traces/projects/reviews/reports/audit logs."},
-        {"area": "Cost estimates", "type": "dynamic_estimate", "status": "ok", "reason": "Costs are estimated from saved traces and configurable pricing."},
-        {"area": "Demo workspace", "type": "seed_data", "status": "clearly_marked", "reason": "Demo data exists only for portfolio walkthroughs and is loaded explicitly."},
-    ]
-    return {
-        "summary": "The project keeps deterministic logic for governance controls and uses live runtime data for product outputs. Demo data is explicitly marked as seed data.",
-        "checks": checks,
-        "recommendation": "Do not replace RBAC, audit or quality gates with LLM decisions. Keep LLMs for analysis, extraction, summarization and reranking only.",
-    }
-
-
-@app.get("/costs/summary")
-def costs_summary(limit: int = 200, run_type: str = "", user: UserContext = Depends(permission_dependency("view_costs"))) -> Dict[str, Any]:
-    return cost_tracker.summarize(limit=limit, run_type=run_type)
-
-
-@app.get("/reports/{report_id}/quality-gate")
-def report_quality_gate_endpoint(report_id: str, user: UserContext = Depends(permission_dependency("generate_reports"))) -> Dict[str, Any]:
-    try:
-        index = report_generator.get_report_index(report_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Report not found") from exc
-    payload = dict(index)
-    trace_exists = bool(payload.get("trace_id") and trace_logger.get_trace(str(payload.get("trace_id"))))
-    gate = payload.get("quality_gate") or report_quality_gate.evaluate(payload, trace_exists=trace_exists)
-    return {"report_id": report_id, "quality_gate": gate}
-
-
-@app.post("/reports/{report_id}/finalize")
-def finalize_report(report_id: str, user: UserContext = Depends(permission_dependency("generate_reports"))) -> Dict[str, Any]:
-    try:
-        index = report_generator.get_report_index(report_id)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Report not found") from exc
-    gate = index.get("quality_gate") or report_quality_gate.evaluate(index, trace_exists=bool(index.get("trace_id") and trace_logger.get_trace(str(index.get("trace_id")))))
-    try:
-        finalized = report_generator.finalize_report(report_id, gate)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail={"message": str(exc), "quality_gate": gate}) from exc
-    audit_logger.log("report_finalized", actor=user.username, role=user.role, resource_type="report", resource_id=report_id, details={"quality_gate": gate.get("status")})
-    return finalized
+# Backoffice, quality gate and cost routes moved to src/routes/backoffice.py
 
 # ---------------------------------------------------------------------------
 # Guided assessment wizard and production deployment support

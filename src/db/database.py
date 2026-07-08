@@ -107,6 +107,19 @@ class Database:
             row = db.get(AppRecord, record_id)
             return self._row_to_dict(row) if row else None
 
+
+    def delete_record(self, record_id: str) -> bool:
+        self.init()
+        with self.session() as db:
+            row = db.get(AppRecord, record_id)
+            if row is None:
+                return False
+            db.delete(row)
+            return True
+
+    def list_payloads(self, kind: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
+        return [item.get("payload", {}) for item in self.list_records(kind=kind, limit=limit)]
+
     def _row_to_dict(self, row: AppRecord) -> Dict[str, Any]:
         payload = json.loads(row.payload_json or "{}")
         return {

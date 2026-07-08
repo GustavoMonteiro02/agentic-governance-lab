@@ -126,7 +126,7 @@
             <div class="field-grid" id="homeControls">
           <div class="field wide"><span>Guided demo workflow</span><p class="helper-text">Use this as the main portfolio entry point: load demo data, inspect the dashboard, run an assessment, review evidence, export a report, then check traces/evaluations.</p></div>
           <div class="field"><span>Demo data</span><button class="primary" id="loadDemoButton" type="button">Load demo workspace</button></div>
-          <div class="field"><span>Start</span><button class="secondary" id="startAssessmentButton" type="button">Open Agent Workbench</button></div>
+          <div class="field"><span>Start</span><button class="secondary" id="startAssessmentButton" type="button">Open Assessment Wizard</button></div>
           <div class="field"><span>Evidence</span><button class="secondary" id="startEvidenceButton" type="button">Open Evidence Explorer</button></div>
           <div class="field"><span>Quality</span><button class="secondary" id="startEvalsButton" type="button">Open Evaluations</button></div>
         </div>
@@ -323,9 +323,9 @@
         </div>
 
         <div class="field-grid hidden" id="automationControls">
-          <div class="field wide"><span>Automation Center</span><p class="helper-text">Create safe RPA/automation actions from governance outcomes. High-impact actions require approval before execution.</p></div>
-          <label class="field"><span>Action type</span><select id="automationType"><option value="create_compliance_ticket">Create compliance ticket</option><option value="send_reviewer_notification">Send reviewer notification</option><option value="trigger_uipath_process">Trigger UiPath process</option><option value="trigger_power_automate_webhook">Power Automate webhook</option><option value="generate_audit_package">Generate audit package</option></select></label>
-          <label class="field wide"><span>Payload / notes</span><input id="automationPayload" placeholder="Assessment trace, report ID, reviewer, queue item payload..." /></label>
+          <div class="field wide"><span>Automation Center</span><p class="helper-text">Create real RPA/automation actions from governance outcomes. Execution is blocked unless a real connector is configured; no simulated execution is used.</p></div>
+          <label class="field"><span>Action type</span><select id="automationType"><option value="trigger_power_automate_webhook">Power Automate webhook</option><option value="trigger_uipath_process">Trigger UiPath process</option></select></label>
+          <label class="field wide"><span>Payload JSON / notes</span><input id="automationPayload" placeholder="{"release_key":"...","input_arguments":{"report_id":"..."}} or webhook payload" /></label>
           <label class="field checkbox-field"><span>Approval</span><label class="checkbox-row"><input id="automationRequiresApproval" type="checkbox" checked /><span>Require human approval</span></label></label>
           <div class="field"><span>Create</span><button class="primary" id="createAutomationButton" type="button">Create action</button></div>
           <div class="field"><span>Refresh</span><button class="secondary" id="refreshAutomationButton" type="button">Refresh actions</button></div>

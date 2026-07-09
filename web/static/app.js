@@ -1,5 +1,5 @@
 const state = {
-  mode: "home",
+  mode: "wizard",
   chatHistory: [],
   isLoading: false,
   latestEvalRunId: null,
@@ -2088,7 +2088,7 @@ if (costSummaryButton) costSummaryButton.addEventListener("click", () => loadCos
 document.addEventListener("click", (event) => { const apply = event.target.closest(".backoffice-apply-role"); if (apply) { const select = document.querySelector(`.inline-role-select[data-username="${apply.dataset.username}"]`); apiJson(`/backoffice/users/${encodeURIComponent(apply.dataset.username)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: select ? select.value : "viewer" }) }).then(loadBackoffice).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Role update error</strong><p>${escapeHtml(error.message)}</p></div>`; }); } });
 document.addEventListener("click", (event) => { const approve = event.target.closest(".automation-approve"); if (approve) transitionAutomationAction(approve.dataset.actionId, "approve").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation approval error</strong><p>${escapeHtml(error.message)}</p></div>`; }); const execute = event.target.closest(".automation-execute"); if (execute) transitionAutomationAction(execute.dataset.actionId, "execute").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation execution error</strong><p>${escapeHtml(error.message)}</p></div>`; }); });
 
-setMode("home");
+setMode("wizard");
 checkHealth();
 loadMetadataOptions();
 initConversations();

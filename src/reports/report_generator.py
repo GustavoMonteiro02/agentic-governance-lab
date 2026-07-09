@@ -42,53 +42,34 @@ class ReportGenerator:
             "status": payload.get("status") or "draft",
             "quality_gate": payload.get("quality_gate"),
             "quality_gate_status": (payload.get("quality_gate") or {}).get("status"),
+            "quality_payload": self._quality_payload(payload),
         }
-        (self.base_dir / f"{report_id}.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
-        try:
-            database.upsert_record(self.KIND, index, external_id=report_id)
-        except Exception:
-            pass
+        database.upsert_record(self.KIND, index, external_id=report_id)
         return index
 
+    def _quality_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Keep report finalization evidence in SQL without duplicating full report text."""
+        keys = [
+            "sources", "grounding", "human_review", "trace_id", "prompt_versions",
+            "active_prompt_versions", "assessment", "project_id", "title",
+        ]
+        return {key: payload.get(key) for key in keys if key in payload}
+
     def list_reports(self, limit: int = 100) -> List[Dict[str, Any]]:
-        try:
-            records = [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-            if records:
-                return records
-        except Exception:
-            pass
-        items: List[Dict[str, Any]] = []
-        for path in sorted(self.base_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-            try:
-                items.append(json.loads(path.read_text(encoding="utf-8")))
-            except Exception:
-                continue
-            if len(items) >= limit:
-                break
-        return items
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
 
 
     def get_report_index(self, report_id: str) -> Dict[str, Any]:
-        try:
-            row = database.get_record(report_id)
-            if row and row.get("kind") == self.KIND:
-                return row.get("payload") or {}
-        except Exception:
-            pass
-        index_path = self.base_dir / f"{report_id}.json"
-        if not index_path.exists():
-            raise FileNotFoundError(report_id)
-        return json.loads(index_path.read_text(encoding="utf-8"))
+        row = database.get_record(report_id)
+        if row and row.get("kind") == self.KIND:
+            return row.get("payload") or {}
+        raise FileNotFoundError(report_id)
 
     def update_report_index(self, report_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
         index = self.get_report_index(report_id)
         index.update(updates)
         index["updated_at"] = time.time()
-        (self.base_dir / f"{report_id}.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
-        try:
-            database.upsert_record(self.KIND, index, external_id=report_id)
-        except Exception:
-            pass
+        database.upsert_record(self.KIND, index, external_id=report_id)
         return index
 
     def finalize_report(self, report_id: str, quality_gate: Dict[str, Any]) -> Dict[str, Any]:
@@ -97,10 +78,7 @@ class ReportGenerator:
         return self.update_report_index(report_id, {"status": "finalized", "quality_gate": quality_gate, "quality_gate_status": quality_gate.get("status")})
 
     def get_report_file(self, report_id: str) -> Tuple[str, str, str]:
-        index_path = self.base_dir / f"{report_id}.json"
-        if not index_path.exists():
-            raise FileNotFoundError(report_id)
-        index = json.loads(index_path.read_text(encoding="utf-8"))
+        index = self.get_report_index(report_id)
         path = Path(index["path"])
         if not path.exists():
             raise FileNotFoundError(str(path))

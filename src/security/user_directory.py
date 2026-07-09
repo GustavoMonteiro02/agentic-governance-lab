@@ -10,7 +10,7 @@ ALLOWED_ROLES = {"admin", "analyst", "reviewer", "viewer"}
 
 
 class UserDirectory:
-    """Backoffice user directory backed by SQL with JSON fallback.
+    """Backoffice user directory backed by SQL.
 
     Password handling is intentionally out of scope. Authentication is still via
     API key/header for this portfolio app, but user/role records are persisted
@@ -25,7 +25,7 @@ class UserDirectory:
         self._ensure_seeded()
 
     def _ensure_seeded(self) -> None:
-        if self._db_list(limit=1) or self.path.exists():
+        if self._db_list(limit=1):
             return
         now = time.time()
         users = [
@@ -49,7 +49,7 @@ class UserDirectory:
         self.path.write_text(json.dumps(users, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def list_users(self) -> List[Dict[str, Any]]:
-        users = self._db_list(limit=500) or self._read_file()
+        users = self._db_list(limit=500)
         return sorted(users, key=lambda u: (u.get("role", ""), u.get("username", "")))
 
     def get_user(self, username: str) -> Optional[Dict[str, Any]]:
@@ -101,13 +101,7 @@ class UserDirectory:
         user = self.get_user(username)
         if not user:
             return False
-        try:
-            database.delete_record(user.get("user_id") or username)
-        except Exception:
-            pass
-        kept = [u for u in self._read_file() if u.get("username") != username and u.get("user_id") != username]
-        self.path.write_text(json.dumps(kept, ensure_ascii=False, indent=2), encoding="utf-8")
-        return True
+        return database.delete_record(user.get("user_id") or username)
 
     def role_for(self, username: str) -> Optional[str]:
         user = self.get_user(username)
@@ -121,17 +115,10 @@ class UserDirectory:
         counts: Dict[str, int] = {role: 0 for role in ALLOWED_ROLES}
         for user in users:
             counts[user.get("role", "viewer")] = counts.get(user.get("role", "viewer"), 0) + 1
-        return {"total_users": len(users), "role_counts": counts, "users": users, "persistence": "sql_or_file_fallback"}
+        return {"total_users": len(users), "role_counts": counts, "users": users, "persistence": "sql"}
 
     def _write_user(self, user: Dict[str, Any]) -> None:
-        try:
-            database.upsert_record(self.KIND, user, external_id=user.get("user_id") or user.get("username"))
-        except Exception:
-            pass
-        self._write_file_snapshot(user)
+        database.upsert_record(self.KIND, user, external_id=user.get("user_id") or user.get("username"))
 
     def _db_list(self, limit: int) -> List[Dict[str, Any]]:
-        try:
-            return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-        except Exception:
-            return []
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]

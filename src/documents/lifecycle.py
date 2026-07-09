@@ -1,10 +1,10 @@
 import json
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.rag.loaders import load_sources
 from src.documents.upload_ingestion import load_uploaded_sources
+from src.db.database import database
 
 
 class DocumentLifecycleStore:
@@ -14,11 +14,10 @@ class DocumentLifecycleStore:
     deprecated, archived, version, reindex recommendations and governance notes.
     """
 
+    KIND = "document_lifecycle"
+
     def __init__(self, path: str = "data/document_lifecycle.json") -> None:
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.path.exists():
-            self.path.write_text("{}", encoding="utf-8")
+        self.path = path  # kept only for backwards-compatible constructor calls; SQL is source of truth.
 
     def list_documents(self) -> List[Dict[str, Any]]:
         catalog = self._read()
@@ -94,10 +93,9 @@ class DocumentLifecycleStore:
         return sources
 
     def _read(self) -> Dict[str, Any]:
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
+        records = database.list_records(kind=self.KIND, limit=5000)
+        return {item.get("external_id") or item.get("record_id"): item.get("payload") or {} for item in records}
 
     def _write(self, data: Dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        for source_id, payload in data.items():
+            database.upsert_record(self.KIND, payload, external_id=source_id)

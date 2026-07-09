@@ -20,10 +20,7 @@ class AutomationActionStore:
     KIND = "automation_action"
 
     def __init__(self, path: str = "data/automation_actions.json") -> None:
-        self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.path.exists():
-            self.path.write_text("[]", encoding="utf-8")
+        self.path = Path(path)  # kept only for backwards-compatible constructor calls; SQL is source of truth.
         self.uipath = UiPathOrchestratorConnector()
         self.power_automate = PowerAutomateConnector()
 
@@ -94,13 +91,7 @@ class AutomationActionStore:
         return record
 
     def get_action(self, action_id: str) -> Optional[Dict[str, Any]]:
-        from_db = self._db_get(action_id)
-        if from_db:
-            return from_db
-        for record in self._read_file():
-            if record.get("action_id") == action_id:
-                return record
-        return None
+        return self._db_get(action_id)
 
     def approve_action(self, action_id: str, reviewer: str, notes: str = "") -> Dict[str, Any]:
         return self._transition(action_id, "ready", {"approved_by": reviewer, "approval_notes": notes})
@@ -144,10 +135,7 @@ class AutomationActionStore:
         raise ValueError(f"Unsupported real automation action type: {action_type}")
 
     def _read_records(self, limit: int = 100) -> List[Dict[str, Any]]:
-        records = self._db_list(limit=limit)
-        if records:
-            return records
-        return self._read_file()
+        return self._db_list(limit=limit)
 
     def _read_file(self) -> List[Dict[str, Any]]:
         try:
@@ -161,23 +149,13 @@ class AutomationActionStore:
         self.path.write_text(json.dumps(records, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
     def _write_record(self, record: Dict[str, Any]) -> None:
-        try:
-            database.upsert_record(self.KIND, record, external_id=record["action_id"])
-        except Exception:
-            pass
-        self._write_file_snapshot(record)
+        database.upsert_record(self.KIND, record, external_id=record["action_id"])
 
     def _db_get(self, action_id: str) -> Optional[Dict[str, Any]]:
-        try:
-            item = database.get_record(action_id)
-            if item and item.get("kind") == self.KIND:
-                return item.get("payload") or {}
-        except Exception:
-            return None
+        item = database.get_record(action_id)
+        if item and item.get("kind") == self.KIND:
+            return item.get("payload") or {}
         return None
 
     def _db_list(self, limit: int = 100) -> List[Dict[str, Any]]:
-        try:
-            return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-        except Exception:
-            return []
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]

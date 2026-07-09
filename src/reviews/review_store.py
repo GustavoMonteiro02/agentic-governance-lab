@@ -8,7 +8,7 @@ from src.db.database import database
 
 
 class ReviewStore:
-    """Human-in-the-loop review workflow store backed by SQL with file fallback."""
+    """Human-in-the-loop review workflow store backed by SQL only."""
 
     KIND = "review"
 
@@ -38,19 +38,13 @@ class ReviewStore:
         return record
 
     def list_reviews(self, status: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
-        records = self._db_list(limit=limit) or self._file_list(limit=limit)
+        records = self._db_list(limit=limit)
         if status:
             records = [record for record in records if record.get("status") == status]
         return [self._summary(record) for record in records[:limit]]
 
     def get_review(self, review_id: str) -> Optional[Dict[str, Any]]:
-        from_db = self._db_get(review_id)
-        if from_db:
-            return from_db
-        path = self._path(review_id)
-        if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._db_get(review_id)
 
     def transition(self, review_id: str, action: str, reviewer: str, notes: str = "") -> Dict[str, Any]:
         record = self.get_review(review_id)
@@ -94,26 +88,16 @@ class ReviewStore:
         return self.base_dir / f"{review_id.replace('/', '_')}.json"
 
     def _write(self, record: Dict[str, Any]) -> None:
-        try:
-            database.upsert_record(self.KIND, record, external_id=record["review_id"])
-        except Exception:
-            pass
-        self._path(record["review_id"]).write_text(json.dumps(record, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        database.upsert_record(self.KIND, record, external_id=record["review_id"])
 
     def _db_get(self, review_id: str) -> Optional[Dict[str, Any]]:
-        try:
-            item = database.get_record(review_id)
-            if item and item.get("kind") == self.KIND:
-                return item.get("payload") or {}
-        except Exception:
-            return None
+        item = database.get_record(review_id)
+        if item and item.get("kind") == self.KIND:
+            return item.get("payload") or {}
         return None
 
     def _db_list(self, limit: int) -> List[Dict[str, Any]]:
-        try:
-            return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-        except Exception:
-            return []
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
 
     def _file_list(self, limit: int) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []

@@ -74,25 +74,10 @@ class AssessmentWizardStore:
 
     def list_sessions(self, limit: int = 50) -> List[Dict[str, Any]]:
         records = self._db_list(limit=limit)
-        if not records:
-            records = []
-            for path in sorted(self.base_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-                try:
-                    records.append(json.loads(path.read_text(encoding="utf-8")))
-                except Exception:
-                    continue
-                if len(records) >= limit:
-                    break
         return [self._summary(record) for record in records[:limit]]
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
-        from_db = self._db_get(session_id)
-        if from_db:
-            return from_db
-        path = self._path(session_id)
-        if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._db_get(session_id)
 
     def update_session(self, session_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         record = self.require_session(session_id)
@@ -200,23 +185,13 @@ Known risk notes: {profile.get('risk_notes', '')}
         return self.base_dir / f"{session_id.replace('/', '_')}.json"
 
     def _write(self, record: Dict[str, Any]) -> None:
-        try:
-            database.upsert_record(self.KIND, record, external_id=record["session_id"])
-        except Exception:
-            pass
-        self._path(record["session_id"]).write_text(json.dumps(record, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        database.upsert_record(self.KIND, record, external_id=record["session_id"])
 
     def _db_get(self, session_id: str) -> Optional[Dict[str, Any]]:
-        try:
-            item = database.get_record(session_id)
-            if item and item.get("kind") == self.KIND:
-                return item.get("payload") or {}
-        except Exception:
-            return None
+        item = database.get_record(session_id)
+        if item and item.get("kind") == self.KIND:
+            return item.get("payload") or {}
         return None
 
     def _db_list(self, limit: int) -> List[Dict[str, Any]]:
-        try:
-            return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-        except Exception:
-            return []
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]

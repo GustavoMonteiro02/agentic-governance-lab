@@ -782,3 +782,9 @@ See `docs/19_product_complement_features.md`.
 This version adds a product backoffice for managing users/roles, backend RBAC enforcement for sensitive actions, report finalization quality gates, deterministic-control audit, and cost/token estimates from traces.
 
 See `docs/20_backoffice_governance_quality_costs.md`.
+
+## Latest hardening pass
+
+This version adds architecture hardening, SQL-first persistence for core business state, backend permission enforcement, Assessment Wizard as the central product flow, stricter report quality gates, and a no-simulation runtime audit.
+
+See: `docs/22_architecture_hardening_no_simulation.md`

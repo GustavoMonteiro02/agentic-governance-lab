@@ -8,7 +8,12 @@ from src.db.database import database
 
 
 class ProjectStore:
-    """Persistent AI system profiles backed by SQL with file fallback."""
+    """Persistent AI system profiles backed by SQL.
+
+    PostgreSQL/SQLite is the source of truth for project state. Local files are
+    no longer used as a hidden fallback because this product must be auditable
+    and must not silently switch persistence modes.
+    """
 
     KIND = "project"
 
@@ -40,17 +45,11 @@ class ProjectStore:
         return record
 
     def list_projects(self, limit: int = 100) -> List[Dict[str, Any]]:
-        records = self._db_list(limit=limit) or self._file_list(limit=limit)
+        records = self._db_list(limit=limit)
         return [self._summary(record) for record in records[:limit]]
 
     def get_project(self, project_id: str) -> Optional[Dict[str, Any]]:
-        from_db = self._db_get(project_id)
-        if from_db:
-            return from_db
-        path = self._path(project_id)
-        if not path.exists():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._db_get(project_id)
 
     def update_project(self, project_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         record = self.get_project(project_id)
@@ -64,16 +63,7 @@ class ProjectStore:
         return record
 
     def delete_project(self, project_id: str) -> bool:
-        deleted = False
-        try:
-            deleted = database.delete_record(project_id)
-        except Exception:
-            pass
-        path = self._path(project_id)
-        if path.exists():
-            path.unlink()
-            deleted = True
-        return deleted
+        return database.delete_record(project_id)
 
     def add_assessment(self, project_id: str, assessment: Dict[str, Any]) -> Dict[str, Any]:
         record = self.get_project(project_id)
@@ -124,33 +114,23 @@ Known risk notes: {record.get('risk_notes', '')}
             "review_count": len(record.get("reviews", []) or []),
             "report_count": len(record.get("reports", []) or []),
             "preview": (record.get("description") or record.get("purpose") or "")[:220],
-            "persistence": "sql_or_file_fallback",
+            "persistence": "sql",
         }
 
     def _path(self, project_id: str) -> Path:
         return self.base_dir / f"{project_id.replace('/', '_')}.json"
 
     def _write(self, record: Dict[str, Any]) -> None:
-        try:
-            database.upsert_record(self.KIND, record, external_id=record["project_id"])
-        except Exception:
-            pass
-        self._path(record["project_id"]).write_text(json.dumps(record, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        database.upsert_record(self.KIND, record, external_id=record["project_id"])
 
     def _db_get(self, project_id: str) -> Optional[Dict[str, Any]]:
-        try:
-            item = database.get_record(project_id)
-            if item and item.get("kind") == self.KIND:
-                return item.get("payload") or {}
-        except Exception:
-            return None
+        item = database.get_record(project_id)
+        if item and item.get("kind") == self.KIND:
+            return item.get("payload") or {}
         return None
 
     def _db_list(self, limit: int) -> List[Dict[str, Any]]:
-        try:
-            return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
-        except Exception:
-            return []
+        return [item.get("payload") or {} for item in database.list_records(kind=self.KIND, limit=limit)]
 
     def _file_list(self, limit: int) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []

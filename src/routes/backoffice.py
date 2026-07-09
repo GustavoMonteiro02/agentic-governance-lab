@@ -9,6 +9,7 @@ from src.reports.quality_gates import ReportQualityGate
 from src.reports.report_generator import ReportGenerator
 from src.security.auth import UserContext, permission_dependency, roles_overview
 from src.security.user_directory import UserDirectory
+from src.security.no_simulation import run_no_simulation_audit
 
 router = APIRouter(tags=["backoffice"])
 user_directory = UserDirectory()
@@ -69,7 +70,14 @@ def backoffice_determinism_audit(user: UserContext = Depends(permission_dependen
         {"area": "RAG retrieval", "type": "dynamic_runtime_data", "status": "ok", "reason": "Sources come from Qdrant and current metadata filters."},
         {"area": "Automation execution", "type": "real_connector_only", "status": "ok", "reason": "External actions fail closed unless UiPath/Power Automate credentials are configured."},
     ]
-    return {"summary": "Deterministic logic is kept only for governance controls; product outputs and connector executions use runtime data only.", "checks": checks}
+    no_sim = run_no_simulation_audit()
+    checks.append({"area": "No fake runtime execution", "type": "static_runtime_audit", "status": no_sim["status"], "reason": f"{no_sim['finding_count']} forbidden runtime pattern(s) found."})
+    return {"summary": "Deterministic logic is kept only for governance controls; product outputs and connector executions use runtime data only.", "checks": checks, "no_simulation_audit": no_sim}
+
+
+@router.get("/backoffice/no-simulation-audit")
+def backoffice_no_simulation_audit(user: UserContext = Depends(permission_dependency("manage_settings"))) -> Dict[str, Any]:
+    return run_no_simulation_audit()
 
 
 @router.get("/costs/summary")
@@ -84,7 +92,8 @@ def report_quality_gate_endpoint(report_id: str, user: UserContext = Depends(per
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Report not found") from exc
     trace_exists = bool(index.get("trace_id") and trace_logger.get_trace(str(index.get("trace_id"))))
-    gate = index.get("quality_gate") or report_quality_gate.evaluate(index, trace_exists=trace_exists)
+    gate_payload = index.get("quality_payload") or index
+    gate = index.get("quality_gate") or report_quality_gate.evaluate(gate_payload, trace_exists=trace_exists)
     return {"report_id": report_id, "quality_gate": gate}
 
 
@@ -94,7 +103,8 @@ def finalize_report(report_id: str, user: UserContext = Depends(permission_depen
         index = report_generator.get_report_index(report_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Report not found") from exc
-    gate = index.get("quality_gate") or report_quality_gate.evaluate(index, trace_exists=bool(index.get("trace_id") and trace_logger.get_trace(str(index.get("trace_id")))))
+    gate_payload = index.get("quality_payload") or index
+    gate = index.get("quality_gate") or report_quality_gate.evaluate(gate_payload, trace_exists=bool(index.get("trace_id") and trace_logger.get_trace(str(index.get("trace_id")))))
     try:
         finalized = report_generator.finalize_report(report_id, gate)
     except ValueError as exc:

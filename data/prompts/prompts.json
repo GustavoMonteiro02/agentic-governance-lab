@@ -1,0 +1,29 @@
+[
+  {
+    "name": "rag_answer_generation",
+    "version": "v1",
+    "status": "active",
+    "description": "Grounded answer generation for RAG chat.",
+    "text": "Use only retrieved context, cite source labels, and avoid legal advice.",
+    "created_at": 1781651517.8193653,
+    "updated_at": 1781651517.8193653
+  },
+  {
+    "name": "agent_risk_assessment",
+    "version": "v1",
+    "status": "active",
+    "description": "Structured AI-system governance assessment.",
+    "text": "Classify risk, extract obligations, collect missing information, and recommend next steps.",
+    "created_at": 1781651517.8193653,
+    "updated_at": 1781651517.8193653
+  },
+  {
+    "name": "groundedness_policy",
+    "version": "v1",
+    "status": "active",
+    "description": "Citation and unsupported-claim policy.",
+    "text": "Flag answers with factual claims but no source labels or no retrieved sources.",
+    "created_at": 1781651517.8193653,
+    "updated_at": 1781651517.8193653
+  }
+]

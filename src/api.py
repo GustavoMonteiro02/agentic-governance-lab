@@ -5,8 +5,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from src.routes.auth_routes import router as auth_router
 from src.routes.workbench import provider, prompt_registry, router as workbench_router
-from src.routes.automation import router as automation_router
 from src.routes.backoffice import router as backoffice_router
 from src.security.auth import auth_enabled
 
@@ -41,6 +41,6 @@ def health() -> Dict[str, Any]:
     }
 
 
+app.include_router(auth_router)
 app.include_router(workbench_router)
-app.include_router(automation_router)
 app.include_router(backoffice_router)

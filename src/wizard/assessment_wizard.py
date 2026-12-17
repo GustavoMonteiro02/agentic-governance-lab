@@ -60,6 +60,9 @@ class AssessmentWizardStore:
                 "source_id": payload.get("source_id") or "",
                 "category": payload.get("category") or "",
                 "topic": payload.get("topic") or "",
+                "law_selection_mode": payload.get("law_selection_mode") or ("manual" if any(payload.get(k) for k in ["source_id", "category", "jurisdiction_code", "topic"]) else "auto"),
+                "law_guidance": payload.get("law_guidance") or {},
+                "use_multi_agent_review": bool(payload.get("use_multi_agent_review")),
                 "top_k": int(payload.get("top_k") or 5),
                 "candidate_k": int(payload.get("candidate_k") or 30),
                 "retrieval_mode": payload.get("retrieval_mode") or "hybrid",
@@ -144,11 +147,27 @@ Users/stakeholders: {profile.get('users', '')}
 Data categories: {profile.get('data_categories', '')}
 Deployment context: {profile.get('deployment_context', '')}
 Known risk notes: {profile.get('risk_notes', '')}
+Recommended legal scope: {self._law_scope_summary(record)}
 """.strip()
+
+
+    def _law_scope_summary(self, record: Dict[str, Any]) -> str:
+        scope = record.get("scope") or {}
+        guidance = scope.get("law_guidance") or {}
+        sources = guidance.get("recommended_sources") or []
+        names = [item.get("title") or item.get("source_id") for item in sources if isinstance(item, dict)]
+        signals = guidance.get("risk_signals") or []
+        mode = scope.get("law_selection_mode") or "manual"
+        return f"mode={mode}; sources={', '.join(names) or 'manual/user-provided'}; signals={', '.join(signals) or 'none'}"
 
     def build_filters(self, record: Dict[str, Any]) -> Dict[str, Any]:
         scope = record.get("scope") or {}
         filters: Dict[str, Any] = {}
+        # Auto law selection intentionally avoids strict filters by default so the
+        # system does not exclude relevant frameworks when the user does not know
+        # which laws apply. Manual fields still work for expert users.
+        if (scope.get("law_selection_mode") or "auto") == "auto":
+            return filters
         for key in ["source_id", "category", "jurisdiction_code", "topic"]:
             value = scope.get(key)
             if value:

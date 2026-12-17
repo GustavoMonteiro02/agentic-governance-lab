@@ -788,3 +788,35 @@ See `docs/20_backoffice_governance_quality_costs.md`.
 This version adds architecture hardening, SQL-first persistence for core business state, backend permission enforcement, Assessment Wizard as the central product flow, stricter report quality gates, and a no-simulation runtime audit.
 
 See: `docs/22_architecture_hardening_no_simulation.md`
+
+## Latest update — Login screen and signup
+
+The project now includes a browser login/signup flow with SQL-backed user sessions and backend RBAC enforcement.
+
+Key points:
+
+- `AUTH_ENABLED=true` shows the login/signup screen before the workbench.
+- The first password-based signup becomes `admin`; later signups become `viewer`.
+- Frontend requests use `Authorization: Bearer <session_token>`.
+- Backoffice can create users, assign roles, and optionally set initial passwords.
+- `APP_API_KEY` remains available for service clients and scripts, but normal UI usage no longer requires manually editing browser local storage.
+
+See `docs/23_login_signup_auth.md` for setup and test instructions.
+
+
+## Product-flow UI simplification
+
+The UI now prioritizes one clear workflow: Assessment Wizard → Documents → Evidence → Human Review → Report → Automation. Portfolio Tour and Normal Chat are removed from the main navigation, and the default page copilot area is hidden so results and workflow outputs use the main space. See `docs/24_product_flow_ui_simplification.md`.
+
+
+## Latest simplification: guided scope and no automation pages
+
+The product is now centered on the governance lifecycle: Assessment Wizard → Documents → Evidence → Human Review → Report → Audit Log.
+
+Users no longer need to know which laws/frameworks to select manually. The wizard can recommend relevant sources from the AI system description and keep retrieval broad when the legal scope is uncertain.
+
+Multi-agent review is integrated as an optional setting inside the Assessment Wizard instead of a separate page.
+
+Automation and external integration pages are removed from the main product experience. The improved OTel page now shows root spans, child spans, slowest traces and a waterfall timeline.
+
+See `docs/25_guided_scope_no_automation_otel.md`.

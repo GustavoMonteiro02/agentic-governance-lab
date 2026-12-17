@@ -9,18 +9,36 @@ const state = {
   localMessages: [],
   latestAssistantPayload: null,
   currentWizardSessionId: null,
+  authEnabled: false,
+  currentUser: null,
+  appStarted: false,
+  lawGuidance: null,
 };
 
 const nativeFetch = window.fetch.bind(window);
-function getSelectedRole() { return localStorage.getItem("agw_role") || "admin"; }
+function getAuthToken() { return localStorage.getItem("agw_auth_token") || ""; }
+function getSelectedRole() { return (state.currentUser && state.currentUser.role) || localStorage.getItem("agw_role") || "admin"; }
+function getCurrentUsername() { return (state.currentUser && state.currentUser.username) || localStorage.getItem("agw_username") || "local_demo_user"; }
 window.fetch = (input, init = {}) => {
   const headers = new Headers(init.headers || {});
-  if (!headers.has("X-Role")) headers.set("X-Role", getSelectedRole());
-  if (!headers.has("X-User")) headers.set("X-User", "local_demo_user");
+  const token = getAuthToken();
+  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
   const apiKey = localStorage.getItem("agw_api_key");
-  if (apiKey && !headers.has("X-API-Key")) headers.set("X-API-Key", apiKey);
+  if (!token && apiKey && !headers.has("X-API-Key")) headers.set("X-API-Key", apiKey);
+  if (!headers.has("X-User")) headers.set("X-User", getCurrentUsername());
+  if (!token && !headers.has("X-Role")) headers.set("X-Role", getSelectedRole());
   return nativeFetch(input, { ...init, headers });
 };
+
+async function apiJson(url, init = {}) {
+  const response = await fetch(url, init);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && state.authEnabled) showAuthScreen(data.detail || "Login required");
+    throw new Error(data.detail || `HTTP ${response.status}`);
+  }
+  return data;
+}
 
 const messagesEl = document.getElementById("messages");
 const composerEl = document.getElementById("composer");
@@ -32,6 +50,15 @@ const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const modelText = document.getElementById("modelText");
 const roleSelectEl = document.getElementById("roleSelect");
+const logoutButton = document.getElementById("logoutButton");
+const avatarPillEl = document.getElementById("avatarPill");
+const appShellEl = document.getElementById("appShell");
+const authScreenEl = document.getElementById("authScreen");
+const authStatusTextEl = document.getElementById("authStatusText");
+const loginFormEl = document.getElementById("loginForm");
+const signupFormEl = document.getElementById("signupForm");
+const showLoginTabEl = document.getElementById("showLoginTab");
+const showSignupTabEl = document.getElementById("showSignupTab");
 const loadDemoButton = document.getElementById("loadDemoButton");
 const startAssessmentButton = document.getElementById("startAssessmentButton");
 const startEvidenceButton = document.getElementById("startEvidenceButton");
@@ -96,6 +123,10 @@ const runWizardButton = document.getElementById("runWizardButton");
 const wizardReviewButton = document.getElementById("wizardReviewButton");
 const wizardReportButton = document.getElementById("wizardReportButton");
 const wizardFinalizeButton = document.getElementById("wizardFinalizeButton");
+const recommendLawsButton = document.getElementById("recommendLawsButton");
+const wizardLawModeEl = document.getElementById("wizardLawMode");
+const wizardUseMultiAgentEl = document.getElementById("wizardUseMultiAgent");
+const lawGuidancePreviewEl = document.getElementById("lawGuidancePreview");
 const loadDemoFromDashboardButton = document.getElementById("loadDemoFromDashboardButton");
 const runDbMigrationButton = document.getElementById("runDbMigrationButton");
 const loadEvidenceDocsButton = document.getElementById("loadEvidenceDocsButton");
@@ -158,12 +189,141 @@ const pageTitleEl = document.getElementById("pageTitle");
 const pageSubtitleEl = document.getElementById("pageSubtitle");
 const pageIconEl = document.getElementById("pageIcon");
 
+
+function setAuthStatus(message = "", isError = false) {
+  if (!authStatusTextEl) return;
+  authStatusTextEl.textContent = message;
+  authStatusTextEl.style.color = isError ? "var(--danger)" : "var(--muted)";
+}
+
+function showAuthScreen(message = "") {
+  document.body.classList.add("auth-required");
+  document.body.classList.remove("authenticated");
+  if (authScreenEl) authScreenEl.classList.remove("hidden");
+  if (appShellEl) appShellEl.classList.add("hidden");
+  setAuthStatus(message, Boolean(message));
+}
+
+function showAppShell() {
+  document.body.classList.remove("auth-required");
+  document.body.classList.add("authenticated");
+  if (authScreenEl) authScreenEl.classList.add("hidden");
+  if (appShellEl) appShellEl.classList.remove("hidden");
+}
+
+function setAuthTab(tab) {
+  const signup = tab === "signup";
+  if (loginFormEl) loginFormEl.classList.toggle("hidden", signup);
+  if (signupFormEl) signupFormEl.classList.toggle("hidden", !signup);
+  if (showLoginTabEl) showLoginTabEl.classList.toggle("active", !signup);
+  if (showSignupTabEl) showSignupTabEl.classList.toggle("active", signup);
+  setAuthStatus("");
+}
+
+function setCurrentUser(user) {
+  state.currentUser = user || null;
+  if (user) {
+    localStorage.setItem("agw_username", user.username || "");
+    localStorage.setItem("agw_role", user.role || "viewer");
+  }
+  if (roleSelectEl && user) {
+    roleSelectEl.value = user.role || "viewer";
+    roleSelectEl.disabled = Boolean(state.authEnabled);
+  }
+  if (avatarPillEl && user) {
+    const label = (user.display_name || user.username || "U").trim();
+    avatarPillEl.textContent = label.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+    avatarPillEl.title = `${user.username} · ${user.role}`;
+  }
+  applyRoleToUi(user?.role || getSelectedRole());
+}
+
+async function handleAuthSuccess(data) {
+  localStorage.setItem("agw_auth_token", data.access_token || "");
+  setCurrentUser(data.user || {});
+  showAppShell();
+  startAppOnce();
+}
+
+async function submitLogin(event) {
+  event.preventDefault();
+  setAuthStatus("Signing in...");
+  const payload = {
+    username: document.getElementById("loginUsername")?.value || "",
+    password: document.getElementById("loginPassword")?.value || "",
+  };
+  try {
+    const data = await apiJson("/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    await handleAuthSuccess(data);
+  } catch (error) {
+    setAuthStatus(error.message, true);
+  }
+}
+
+async function submitSignup(event) {
+  event.preventDefault();
+  setAuthStatus("Creating account...");
+  const payload = {
+    username: document.getElementById("signupUsername")?.value || "",
+    display_name: document.getElementById("signupDisplayName")?.value || "",
+    email: document.getElementById("signupEmail")?.value || "",
+    password: document.getElementById("signupPassword")?.value || "",
+  };
+  try {
+    const data = await apiJson("/auth/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    await handleAuthSuccess(data);
+  } catch (error) {
+    setAuthStatus(error.message, true);
+  }
+}
+
+async function logout() {
+  try { await fetch("/auth/logout", { method: "POST" }); } catch (_) {}
+  localStorage.removeItem("agw_auth_token");
+  state.currentUser = null;
+  state.appStarted = false;
+  showAuthScreen("Logged out.");
+}
+
+function startAppOnce() {
+  if (state.appStarted) return;
+  state.appStarted = true;
+  setMode("wizard");
+  checkHealth();
+  loadMetadataOptions();
+  initConversations();
+}
+
+async function initAuthFlow() {
+  const status = await nativeFetch("/auth/status").then((response) => response.json()).catch(() => ({ auth_enabled: false }));
+  state.authEnabled = Boolean(status.auth_enabled);
+  if (!state.authEnabled) {
+    showAppShell();
+    const localUser = { username: getCurrentUsername(), role: getSelectedRole(), display_name: "Local User" };
+    setCurrentUser(localUser);
+    startAppOnce();
+    return;
+  }
+  const token = getAuthToken();
+  if (!token) {
+    showAuthScreen(status.password_users === 0 ? "Create the first admin account to start." : "Login required.");
+    return;
+  }
+  try {
+    const data = await apiJson("/auth/me");
+    setCurrentUser(data.user || { username: data.username, role: data.role });
+    showAppShell();
+    startAppOnce();
+  } catch (error) {
+    localStorage.removeItem("agw_auth_token");
+    showAuthScreen(error.message || "Login required.");
+  }
+}
+
 const modeMeta = {
-  home: { icon: "⌂", title: "Start Here", subtitle: "Start with the Assessment Wizard: profile → scope → analysis → evidence → review → report → automation." },
-  wizard: { icon: "◎", title: "Assessment Wizard", subtitle: "Run the full product journey: AI-system profile, scope, grounded analysis, evidence verification, review, report and audit-ready completion." },
+  wizard: { icon: "◎", title: "Assessment Wizard", subtitle: "Main workflow: describe the AI system, auto-recommend legal sources, optionally run multi-agent review, verify evidence, review and report." },
   agent: { icon: "◇", title: "Agent Workbench", subtitle: "Analyze AI systems with grounded evidence, guardrails, tools, traces, reviews, and structured outputs." },
   rag: { icon: "⌕", title: "RAG Chat", subtitle: "Ask governance and AI-law questions using Qdrant hybrid retrieval, reranking, citations, and groundedness checks." },
-  chat: { icon: "✦", title: "Normal Chat", subtitle: "Direct Gemini chat for general reasoning, drafting, and quick technical exploration." },
   upload: { icon: "⇧", title: "Upload Documents", subtitle: "Add PDFs, HTML, TXT, or Markdown files with rich metadata and index them into Qdrant." },
   traces: { icon: "∿", title: "Trace Explorer", subtitle: "Inspect every agent step, tool call, guardrail warning, retrieval decision, and generated output." },
   evals: { icon: "★", title: "Evaluations", subtitle: "Run quality checks, compare expected sources, inspect failures, and export evaluation results." },
@@ -173,7 +333,6 @@ const modeMeta = {
   prompts: { icon: "¶", title: "Prompt Versions", subtitle: "Manage prompt and policy versions used by agents, RAG answers, and evaluation runs." },
   performance: { icon: "↗", title: "Performance", subtitle: "Monitor agent latency, trace volume, evaluation quality, retrieval success, and groundedness." },
   ingestion: { icon: "▤", title: "Ingestion Jobs", subtitle: "Track document extraction, chunking, embedding, indexing progress, and failures." },
-  multiagent: { icon: "⌘", title: "Multi-Agent Review", subtitle: "Coordinate AI Act, GDPR, NIST, and critic specialists for deeper governance analysis." },
   audit: { icon: "◷", title: "Audit Log", subtitle: "Review append-only compliance events across reviews, reports, prompts, ingestion, and experiments." },
   ops: { icon: "≋", title: "Ops Readiness", subtitle: "Check deployment health, CI/CD gates, Docker services, role settings, and operational status." },
   deployment: { icon: "⬢", title: "Production Deployment", subtitle: "Production-grade Docker Compose, readiness checks, env validation, deployment commands and release checklist." },
@@ -181,21 +340,48 @@ const modeMeta = {
   evidence: { icon: "▣", title: "Evidence Explorer", subtitle: "Inspect indexed documents, chunks, metadata, source quality, and retrieval behavior." },
   experiments: { icon: "⚗", title: "Experiment Lab", subtitle: "Compare retrieval strategies, reranking settings, groundedness, latency, and source hits." },
   security: { icon: "盾", title: "Security", subtitle: "Validate safe configuration, redact secrets, inspect auth mode, and check missing environment variables." },
-  automation: { icon: "⚙", title: "Automation Center", subtitle: "Create approval-based real connector actions for UiPath Orchestrator and Power Automate webhooks. Missing connector config blocks execution." },
-  tools: { icon: "⌬", title: "MCP / Tool Registry", subtitle: "Inspect internal and MCP-ready tools, schemas, risk levels and approval requirements." },
   lifecycle: { icon: "◬", title: "Document Lifecycle", subtitle: "Manage document status, versions, deprecation and reindex recommendations for governance-grade RAG." },
   otel: { icon: "⧉", title: "OpenTelemetry Spans", subtitle: "Inspect trace spans for retrieval, LLM calls, tools, guardrails, reviews and evaluation." },
   redteam: { icon: "⚠", title: "Red-Team Lab", subtitle: "Test prompt injection, sensitive data leakage, tool misuse and unsafe legal/compliance behavior." },
-  portfolio: { icon: "◈", title: "Portfolio Tour", subtitle: "Use the demo script, case study and product tour to present the project in interviews." },
   backoffice: { icon: "⚙", title: "Backoffice", subtitle: "Manage users, roles, permissions, deterministic controls, quality gates and estimated AI costs." },
 };
 
 function updatePageHeader(mode) {
-  const meta = modeMeta[mode] || modeMeta.agent;
+  const meta = modeMeta[mode] || modeMeta.wizard;
   if (pageTitleEl) pageTitleEl.textContent = meta.title;
   if (pageSubtitleEl) pageSubtitleEl.textContent = meta.subtitle;
   if (pageIconEl) pageIconEl.textContent = meta.icon;
   document.body.dataset.mode = mode;
+  updateFlowGuide(mode);
+}
+
+function updateFlowGuide(mode) {
+  document.querySelectorAll("[data-flow-step]").forEach((item) => {
+    item.classList.toggle("active", item.dataset.flowStep === mode);
+  });
+}
+
+function shouldShowComposer(mode) {
+  return mode === "agent" || mode === "rag";
+}
+
+function renderFlowContext(mode) {
+  const flow = {
+    wizard: { step: "1", title: "Assessment Wizard", next: "Describe the AI system. If the user does not know the law, click Recommend sources and keep law selection on auto.", action: "Fill the profile, optionally enable multi-agent review, then create and run the wizard." },
+    upload: { step: "2", title: "Documents", next: "Upload internal policies, PDFs, HTML, TXT or Markdown. Indexed documents become searchable evidence.", action: "Choose a file, add metadata, then click Upload & index." },
+    evidence: { step: "3", title: "Evidence", next: "Inspect what the RAG system can actually cite before trusting any report.", action: "Use List documents or Search evidence from the left panel." },
+    reviews: { step: "4", title: "Human Review", next: "Approve, reject or request changes before a report can be finalized.", action: "Refresh reviews or create one from the latest assessment output." },
+    reports: { step: "5", title: "Report", next: "Generate an audit-ready report only after evidence and review checks are complete.", action: "Create or refresh reports and inspect the quality gate before finalization." },
+    audit: { step: "6", title: "Audit", next: "Confirm who created sessions, ran assessments, approved reviews and finalized reports.", action: "Open Audit Log to inspect the governance history." },
+  };
+  const item = flow[mode] || { step: "•", title: modeMeta[mode]?.title || "Workbench", next: modeMeta[mode]?.subtitle || "Operational page.", action: "Use the controls on the left. Results appear here." };
+  messagesEl.innerHTML = `
+    <div class="flow-output-card">
+      <div class="flow-output-step">Step ${escapeHtml(item.step)}</div>
+      <h2>${escapeHtml(item.title)}</h2>
+      <p>${escapeHtml(item.next)}</p>
+      <div class="flow-output-action">${escapeHtml(item.action)}</div>
+    </div>`;
 }
 
 const filters = {
@@ -209,6 +395,7 @@ const filters = {
 };
 
 function setMode(mode) {
+  if (mode === "chat" || mode === "portfolio" || mode === "home" || mode === "automation" || mode === "tools" || mode === "multiagent") mode = "wizard";
   state.mode = mode;
   updatePageHeader(mode);
   
@@ -238,7 +425,7 @@ async function loadBackoffice() {
       <div class="dashboard-grid compact">
         <article class="kpi-card"><span>Total users</span><strong>${escapeHtml(String(usersData.total_users || users.length))}</strong><small>Backoffice directory</small></article>
         <article class="kpi-card"><span>Admin users</span><strong>${escapeHtml(String((usersData.role_counts || {}).admin || 0))}</strong><small>Full permissions</small></article>
-        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "API-key" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
+        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "Session login" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
       </div>
       <article class="message"><div class="message-header"><strong>User management</strong><small>role changes are audited</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>
       <h3>Role permissions</h3><div class="trace-grid">${roleCards}</div>`;
@@ -255,6 +442,8 @@ async function createBackofficeUserFromForm() {
     role: document.getElementById("backofficeRole")?.value || "viewer",
     status: document.getElementById("backofficeStatus")?.value || "active",
   };
+  const password = document.getElementById("backofficePassword")?.value || "";
+  if (password) payload.password = password;
   await apiJson("/backoffice/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   await loadBackoffice();
 }
@@ -307,18 +496,13 @@ document.querySelectorAll(".mode-button").forEach((button) => button.classList.t
   if (redteamControlsEl) redteamControlsEl.classList.toggle("hidden", mode !== "redteam");
   if (portfolioControlsEl) portfolioControlsEl.classList.toggle("hidden", mode !== "portfolio");
   if (backofficeControlsEl) backofficeControlsEl.classList.toggle("hidden", mode !== "backoffice");
-  // Keep the composer visible in every section. For non-chat pages it acts as a contextual page copilot,
-  // so the UI never feels like a static black box.
-  composerEl.classList.remove("hidden");
-
-  if (mode === "home") inputEl.placeholder = "Ask how to demo this project, what to click next, or load the demo workspace...";
-  else if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
+  const composerVisible = shouldShowComposer(mode);
+  composerEl.classList.toggle("hidden", !composerVisible);
+  if (mode === "agent") inputEl.placeholder = "Optional: ask what you want the agent to analyse. The system description above is the main input.";
   else if (mode === "rag") inputEl.placeholder = "Ask something like: What practices are prohibited under the EU AI Act?";
-  else if (mode === "chat") inputEl.placeholder = "Ask Gemini anything...";
-  else inputEl.placeholder = `Ask the ${modeMeta[mode]?.title || "Workbench"} copilot about this page, errors, next steps, or what to test...`;
+  else inputEl.placeholder = "";
 
-  if (mode === "home") renderLandingPage();
-  else if (mode === "wizard") loadWizardSessions();
+  if (mode === "wizard") loadWizardSessions();
   else if (mode === "deployment") loadDeploymentReadiness();
   else if (mode === "traces") loadTraces();
   else if (mode === "evals") loadEvaluationDashboard();
@@ -328,7 +512,6 @@ document.querySelectorAll(".mode-button").forEach((button) => button.classList.t
   else if (mode === "prompts") loadPrompts();
   else if (mode === "performance") loadPerformance();
   else if (mode === "ingestion") loadIngestionJobs();
-  else if (mode === "multiagent") renderEmptyState();
   else if (mode === "audit") loadAuditLog();
   else if (mode === "ops") loadOpsStatus();
   else if (mode === "dashboard") loadDashboard();
@@ -336,7 +519,8 @@ document.querySelectorAll(".mode-button").forEach((button) => button.classList.t
   else if (mode === "experiments") loadExperiments();
   else if (mode === "security") loadSecurityConfig();
   else if (mode === "backoffice") loadBackoffice();
-  else renderConversationMessages();
+  else if (mode === "agent" || mode === "rag") renderConversationMessages();
+  else renderFlowContext(mode);
 }
 
 function renderEmptyState() {
@@ -377,7 +561,7 @@ function renderEmptyState() {
     upload: {
       title: "Upload mode",
       text: "Upload a PDF/HTML/TXT/MD document, add metadata, and index it directly into Qdrant.",
-      examples: ["After upload, return to RAG or Agent mode and filter by source_type=user_upload."],
+      examples: ["After upload, go to Evidence or the Wizard and use the uploaded source as evidence."],
     },
     projects: {
       title: "Project memory",
@@ -1390,7 +1574,7 @@ async function loadIngestionJobs() {
     }).join("");
     messagesEl.innerHTML = `
       <section class="section-dashboard">
-        <div class="scope-banner"><strong>Ingestion jobs</strong><span>Use the chat composer below to ask about job failures, status fields, or next commands.</span></div>
+        <div class="scope-banner"><strong>Ingestion jobs</strong><span>Use this page to inspect job failures, status fields, and next commands.</span></div>
         ${jobCards ? `<div class="trace-grid">${jobCards}</div>` : `<div class="empty-state"><strong>No ingestion jobs yet</strong><p>Use /documents/upload-job in API docs, or use Upload Docs for synchronous indexing.</p></div>`}
       </section>`;
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>Ingestion error</strong><p>${escapeHtml(error.message)}</p></div>`; }
@@ -1560,6 +1744,54 @@ async function redactTextFromForm() {
 }
 
 
+
+function collectWizardProfile() {
+  return {
+    name: document.getElementById("wizardName")?.value || "Untitled AI system",
+    purpose: document.getElementById("wizardPurpose")?.value || "",
+    description: document.getElementById("wizardDescription")?.value || "",
+    owner: document.getElementById("wizardOwner")?.value || "",
+    users: document.getElementById("wizardUsers")?.value || "",
+    data_categories: document.getElementById("wizardDataCategories")?.value || "",
+    deployment_context: document.getElementById("wizardDeploymentContext")?.value || "",
+    risk_notes: document.getElementById("wizardRiskNotes")?.value || "",
+    question: document.getElementById("wizardQuestion")?.value || "",
+  };
+}
+
+function renderLawGuidance(guidance) {
+  if (!lawGuidancePreviewEl) return;
+  if (!guidance) {
+    lawGuidancePreviewEl.innerHTML = `<span>Recommended legal scope</span><p class="helper-text">Leave law selection on auto if the user does not know which laws apply. The system will recommend likely sources from the AI system description and keep retrieval broad to avoid excluding relevant evidence.</p>`;
+    return;
+  }
+  const sources = (guidance.recommended_sources || []).map((source) => `<span class="source-chip"><strong>${escapeHtml(source.title || source.source_id)}</strong><small>${escapeHtml(source.reason || "")}</small></span>`).join("");
+  const signals = (guidance.risk_signals || []).map((signal) => `<li>${escapeHtml(signal)}</li>`).join("");
+  const missing = (guidance.missing_inputs || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+  lawGuidancePreviewEl.innerHTML = `
+    <span>Recommended legal scope</span>
+    <div class="law-guidance-card">
+      <p>${escapeHtml(guidance.explanation || "Recommended scope generated from the AI system description.")}</p>
+      <div class="source-chip-list">${sources || "<em>No sources recommended yet.</em>"}</div>
+      ${signals ? `<strong>Detected signals</strong><ul>${signals}</ul>` : ""}
+      ${missing ? `<strong>Inputs to clarify later</strong><ul>${missing}</ul>` : ""}
+      <p class="helper-text">This is not legal advice. It only chooses a retrieval/evidence scope for the assessment.</p>
+    </div>`;
+}
+
+async function recommendWizardLaws() {
+  const profile = collectWizardProfile();
+  if (lawGuidancePreviewEl) lawGuidancePreviewEl.innerHTML = `<span>Recommended legal scope</span><p class="helper-text">Analyzing AI-system context and recommending sources...</p>`;
+  const guidance = await apiJson("/wizard/legal-guidance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile }) });
+  state.lawGuidance = guidance;
+  renderLawGuidance(guidance);
+  if (guidance.recommended_question && document.getElementById("wizardQuestion")) {
+    document.getElementById("wizardQuestion").value = guidance.recommended_question;
+  }
+  if (wizardLawModeEl) wizardLawModeEl.value = "auto";
+  return guidance;
+}
+
 async function loadWizardSessions() {
   messagesEl.innerHTML = `<div class="empty-state"><strong>Loading wizard sessions...</strong></div>`;
   try {
@@ -1590,6 +1822,16 @@ function renderWizardWelcome() {
       <article class="landing-card"><strong>3. Assess</strong><p>The agent calls tools, searches Qdrant and creates a structured risk assessment.</p></article>
       <article class="landing-card"><strong>4. Review & export</strong><p>Create human review, generate a report and finalize the record.</p></article>
     </div>`;
+}
+
+
+function renderWizardScopeSummary(session) {
+  const scope = session.scope || {};
+  const guidance = scope.law_guidance || {};
+  const sourceNames = (guidance.recommended_sources || []).map((src) => src.title || src.source_id).filter(Boolean);
+  const mode = scope.law_selection_mode || "manual";
+  const multi = scope.use_multi_agent_review ? "Enabled" : "Disabled";
+  return `<div class="wizard-scope-summary"><strong>Legal source selection:</strong> ${escapeHtml(mode === "auto" ? "Auto-recommended" : "Manual filters")} · <strong>Multi-agent:</strong> ${escapeHtml(multi)}${sourceNames.length ? `<br/><small>${sourceNames.map(escapeHtml).join(" · ")}</small>` : ""}</div>`;
 }
 
 async function openWizardSession(sessionId) {
@@ -1644,20 +1886,22 @@ function renderWizardSession(session) {
 }
 
 async function createWizardSessionFromForm() {
+  let guidance = state.lawGuidance;
+  const lawMode = wizardLawModeEl?.value || "auto";
+  if (lawMode === "auto" && !guidance) {
+    guidance = await recommendWizardLaws();
+  }
+  const profile = collectWizardProfile();
   const payload = {
-    name: document.getElementById("wizardName")?.value || "Untitled AI system",
-    purpose: document.getElementById("wizardPurpose")?.value || "",
-    description: document.getElementById("wizardDescription")?.value || "",
-    owner: document.getElementById("wizardOwner")?.value || "",
-    users: document.getElementById("wizardUsers")?.value || "",
-    data_categories: document.getElementById("wizardDataCategories")?.value || "",
-    deployment_context: document.getElementById("wizardDeploymentContext")?.value || "",
-    risk_notes: document.getElementById("wizardRiskNotes")?.value || "",
-    question: document.getElementById("wizardQuestion")?.value || "Assess this AI system under AI governance obligations.",
-    jurisdiction_code: document.getElementById("wizardJurisdictionCode")?.value || "",
-    source_id: document.getElementById("wizardSourceId")?.value || "",
-    category: document.getElementById("wizardCategory")?.value || "",
-    topic: document.getElementById("wizardTopic")?.value || "",
+    ...profile,
+    question: document.getElementById("wizardQuestion")?.value || guidance?.recommended_question || "Assess this AI system under AI governance obligations.",
+    jurisdiction_code: lawMode === "manual" ? (document.getElementById("wizardJurisdictionCode")?.value || "") : "",
+    source_id: lawMode === "manual" ? (document.getElementById("wizardSourceId")?.value || "") : "",
+    category: lawMode === "manual" ? (document.getElementById("wizardCategory")?.value || "") : "",
+    topic: lawMode === "manual" ? (document.getElementById("wizardTopic")?.value || "") : "",
+    law_selection_mode: lawMode,
+    law_guidance: guidance || {},
+    use_multi_agent_review: Boolean(wizardUseMultiAgentEl?.checked),
     create_project: true,
   };
   messagesEl.innerHTML = `<div class="loading-card"><span class="loader-dot"></span><div><strong>Creating wizard session...</strong><p>Saving project memory and assessment scope.</p></div></div>`;
@@ -1810,18 +2054,34 @@ async function loadOtelSummary() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
     const counts = Object.entries(data.span_type_counts || {}).map(([k, v]) => `<article class="metric-card"><span>${escapeHtml(k)}</span><strong>${escapeHtml(String(v))}</strong><small>spans</small></article>`).join("");
-    messagesEl.innerHTML = `<div class="metric-grid">${counts}</div><article class="message assistant"><div class="message-header"><strong>OTel summary</strong><small>${escapeHtml(String(data.trace_count || 0))} traces · ${escapeHtml(String(data.span_count || 0))} spans</small></div><div class="message-content"><pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre></div></article>`;
+    const slowRows = (data.slowest_traces || []).map((trace) => `<tr><td>${escapeHtml(trace.run_type || "")}</td><td><button class="link-button otel-open-trace" data-trace-id="${escapeHtml(trace.trace_id || "")}" type="button">${escapeHtml(trace.trace_id || "")}</button></td><td>${escapeHtml(String(trace.duration_ms || 0))}ms</td><td>${escapeHtml(String(trace.span_count || 0))}</td><td>${escapeHtml(trace.status || "")}</td></tr>`).join("");
+    messagesEl.innerHTML = `
+      <div class="dashboard-grid compact">
+        <article class="kpi-card"><span>Traces</span><strong>${escapeHtml(String(data.trace_count || 0))}</strong><small>latest sample</small></article>
+        <article class="kpi-card"><span>Spans</span><strong>${escapeHtml(String(data.span_count || 0))}</strong><small>root + child spans</small></article>
+        <article class="kpi-card"><span>Avg duration</span><strong>${escapeHtml(String(data.avg_trace_duration_ms || 0))}ms</strong><small>trace average</small></article>
+      </div>
+      <div class="metric-grid">${counts}</div>
+      <article class="message assistant"><div class="message-header"><strong>OTel summary</strong><small>slowest traces</small></div><div class="message-content"><p>${escapeHtml(data.explanation || "")}</p><div class="table-wrap"><table><thead><tr><th>Type</th><th>Trace</th><th>Duration</th><th>Spans</th><th>Status</th></tr></thead><tbody>${slowRows}</tbody></table></div></div></article>`;
   } catch (error) { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel error</strong><p>${escapeHtml(error.message)}</p></div>`; }
 }
 
 async function loadOtelTraceSpans() {
   const id = otelTraceIdEl?.value.trim() || state.latestAssistantPayload?.trace_id;
-  if (!id) throw new Error("Paste a trace ID or run a RAG/agent answer first.");
+  if (!id) throw new Error("Paste a trace ID or run an assessment/RAG answer first.");
   const response = await fetch(`/otel/traces/${encodeURIComponent(id)}/spans`);
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-  const spans = (data.spans || []).map((span) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(span.display_name || span.name)}</strong><span class="status-pill ${span.status === "ok" ? "ok" : span.status === "warning" ? "warning" : "error"}">${escapeHtml(span.kind || "span")}</span></div><p>${escapeHtml(String(span.duration_ms || 0))} ms · span ${escapeHtml(span.span_id || "")}</p><pre>${escapeHtml(JSON.stringify(span.attributes || {}, null, 2))}</pre></article>`).join("");
-  messagesEl.innerHTML = `<div class="landing-grid"><article class="landing-card hero-card"><span class="kicker">Trace ${escapeHtml(id)}</span><h2>${data.span_count || 0} span(s)</h2><p>OpenTelemetry-style view of this agent/RAG execution.</p></article></div><div class="trace-grid">${spans}</div>`;
+  const waterfall = (data.waterfall || []).map((span) => `<div class="waterfall-row"><span>${escapeHtml(span.name || "span")}</span><div class="waterfall-track"><i style="margin-left:${Math.min(95, Number(span.offset_pct || 0))}%;width:${Math.min(100, Number(span.duration_pct || 1))}%"></i></div><small>${escapeHtml(String(span.duration_ms || 0))}ms · ${escapeHtml(span.kind || "")}</small></div>`).join("");
+  const spans = (data.spans || []).map((span) => `<article class="trace-card"><div class="trace-card-head"><strong>${escapeHtml(span.display_name || span.name)}</strong><span class="status-pill ${span.status === "ok" ? "ok" : span.status === "warning" ? "warning" : "error"}">${escapeHtml(span.kind || "span")}</span></div><p>${escapeHtml(String(span.duration_ms || 0))} ms · span ${escapeHtml(span.span_id || "")} · parent ${escapeHtml(span.parent_span_id || "root")}</p><details><summary>Attributes</summary><pre>${escapeHtml(JSON.stringify(span.attributes || {}, null, 2))}</pre></details></article>`).join("");
+  messagesEl.innerHTML = `
+    <div class="dashboard-grid compact">
+      <article class="kpi-card"><span>Trace</span><strong>${escapeHtml(data.run_type || "run")}</strong><small>${escapeHtml(id)}</small></article>
+      <article class="kpi-card"><span>Duration</span><strong>${escapeHtml(String(data.duration_ms || 0))}ms</strong><small>${escapeHtml(data.status || "")}</small></article>
+      <article class="kpi-card"><span>Spans</span><strong>${escapeHtml(String(data.span_count || 0))}</strong><small>root + events</small></article>
+    </div>
+    <article class="message assistant"><div class="message-header"><strong>Waterfall timeline</strong><small>offset and duration by span</small></div><div class="message-content"><div class="waterfall">${waterfall}</div></div></article>
+    <div class="trace-grid">${spans}</div>`;
 }
 
 async function loadRedteamCases() {
@@ -1906,7 +2166,7 @@ async function loadBackoffice() {
       <div class="dashboard-grid compact">
         <article class="kpi-card"><span>Total users</span><strong>${escapeHtml(String(usersData.total_users || users.length))}</strong><small>Backoffice directory</small></article>
         <article class="kpi-card"><span>Admin users</span><strong>${escapeHtml(String((usersData.role_counts || {}).admin || 0))}</strong><small>Full permissions</small></article>
-        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "API-key" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
+        <article class="kpi-card"><span>Auth mode</span><strong>${rolesData.auth_enabled ? "Session login" : "Local"}</strong><small>Backend-enforced RBAC</small></article>
       </div>
       <article class="message"><div class="message-header"><strong>User management</strong><small>role changes are audited</small></div><div class="message-content"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div></div></article>
       <h3>Role permissions</h3><div class="trace-grid">${roleCards}</div>`;
@@ -1923,6 +2183,8 @@ async function createBackofficeUserFromForm() {
     role: document.getElementById("backofficeRole")?.value || "viewer",
     status: document.getElementById("backofficeStatus")?.value || "active",
   };
+  const password = document.getElementById("backofficePassword")?.value || "";
+  if (password) payload.password = password;
   await apiJson("/backoffice/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   await loadBackoffice();
 }
@@ -1964,6 +2226,14 @@ if (deleteConversationButton) deleteConversationButton.addEventListener("click",
 });
 
 document.addEventListener("click", (event) => {
+  const otelButton = event.target.closest?.(".otel-open-trace");
+  if (otelButton) {
+    const traceId = otelButton.dataset.traceId || "";
+    if (otelTraceIdEl) otelTraceIdEl.value = traceId;
+    setMode("otel");
+    loadOtelTraceSpans().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel trace error</strong><p>${escapeHtml(error.message)}</p></div>`; });
+    return;
+  }
   const targetButton = event.target.closest(".inline-action");
   if (targetButton && targetButton.dataset.targetMode) {
     setMode(targetButton.dataset.targetMode);
@@ -2012,6 +2282,7 @@ filters.source_id.addEventListener("change", () => { if (filters.source_id.value
 
 if (wizardSessionSelectEl) wizardSessionSelectEl.addEventListener("change", () => openWizardSession(wizardSessionSelectEl.value).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard load error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (refreshWizardButton) refreshWizardButton.addEventListener("click", loadWizardSessions);
+if (recommendLawsButton) recommendLawsButton.addEventListener("click", () => recommendWizardLaws().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Law recommendation error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (createWizardButton) createWizardButton.addEventListener("click", () => createWizardSessionFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard create error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (runWizardButton) runWizardButton.addEventListener("click", () => runWizardAssessment().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard run error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (wizardReviewButton) wizardReviewButton.addEventListener("click", () => createWizardReview().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Wizard review error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
@@ -2043,7 +2314,15 @@ if (runDbMigrationButton) runDbMigrationButton.addEventListener("click", () => m
 if (loadEvidenceDocsButton) loadEvidenceDocsButton.addEventListener("click", loadEvidenceDocuments);
 if (loadEvidenceChunksButton) loadEvidenceChunksButton.addEventListener("click", () => loadEvidenceChunks());
 if (searchEvidenceButton) searchEvidenceButton.addEventListener("click", searchEvidence);
-document.addEventListener("click", (event) => { const b = event.target.closest(".evidence-chunks-button"); if (b) loadEvidenceChunks(b.dataset.sourceId); });
+document.addEventListener("click", (event) => {
+  const otelButton = event.target.closest?.(".otel-open-trace");
+  if (otelButton) {
+    const traceId = otelButton.dataset.traceId || "";
+    if (otelTraceIdEl) otelTraceIdEl.value = traceId;
+    setMode("otel");
+    loadOtelTraceSpans().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel trace error</strong><p>${escapeHtml(error.message)}</p></div>`; });
+    return;
+  } const b = event.target.closest(".evidence-chunks-button"); if (b) loadEvidenceChunks(b.dataset.sourceId); });
 if (runExperimentButton) runExperimentButton.addEventListener("click", runExperiment);
 if (refreshExperimentsButton) refreshExperimentsButton.addEventListener("click", loadExperiments);
 if (refreshSecurityButton) refreshSecurityButton.addEventListener("click", loadSecurityConfig);
@@ -2051,6 +2330,10 @@ if (redactButton) redactButton.addEventListener("click", () => redactTextFromFor
 if (roleSelectEl) {
   roleSelectEl.value = getSelectedRole();
   roleSelectEl.addEventListener("change", () => {
+    if (state.authEnabled) {
+      roleSelectEl.value = getSelectedRole();
+      return;
+    }
     localStorage.setItem("agw_role", roleSelectEl.value);
     applyRoleToUi(roleSelectEl.value);
     checkHealth();
@@ -2085,10 +2368,31 @@ if (refreshBackofficeButton) refreshBackofficeButton.addEventListener("click", l
 if (createBackofficeUserButton) createBackofficeUserButton.addEventListener("click", () => createBackofficeUserFromForm().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>User create error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (determinismAuditButton) determinismAuditButton.addEventListener("click", () => runDeterminismAudit().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Control audit error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
 if (costSummaryButton) costSummaryButton.addEventListener("click", () => loadCostSummary().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Cost summary error</strong><p>${escapeHtml(error.message)}</p></div>`; }));
-document.addEventListener("click", (event) => { const apply = event.target.closest(".backoffice-apply-role"); if (apply) { const select = document.querySelector(`.inline-role-select[data-username="${apply.dataset.username}"]`); apiJson(`/backoffice/users/${encodeURIComponent(apply.dataset.username)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: select ? select.value : "viewer" }) }).then(loadBackoffice).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Role update error</strong><p>${escapeHtml(error.message)}</p></div>`; }); } });
-document.addEventListener("click", (event) => { const approve = event.target.closest(".automation-approve"); if (approve) transitionAutomationAction(approve.dataset.actionId, "approve").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation approval error</strong><p>${escapeHtml(error.message)}</p></div>`; }); const execute = event.target.closest(".automation-execute"); if (execute) transitionAutomationAction(execute.dataset.actionId, "execute").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation execution error</strong><p>${escapeHtml(error.message)}</p></div>`; }); });
+document.addEventListener("click", (event) => {
+  const otelButton = event.target.closest?.(".otel-open-trace");
+  if (otelButton) {
+    const traceId = otelButton.dataset.traceId || "";
+    if (otelTraceIdEl) otelTraceIdEl.value = traceId;
+    setMode("otel");
+    loadOtelTraceSpans().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel trace error</strong><p>${escapeHtml(error.message)}</p></div>`; });
+    return;
+  } const apply = event.target.closest(".backoffice-apply-role"); if (apply) { const select = document.querySelector(`.inline-role-select[data-username="${apply.dataset.username}"]`); apiJson(`/backoffice/users/${encodeURIComponent(apply.dataset.username)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: select ? select.value : "viewer" }) }).then(loadBackoffice).catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Role update error</strong><p>${escapeHtml(error.message)}</p></div>`; }); } });
+document.addEventListener("click", (event) => {
+  const otelButton = event.target.closest?.(".otel-open-trace");
+  if (otelButton) {
+    const traceId = otelButton.dataset.traceId || "";
+    if (otelTraceIdEl) otelTraceIdEl.value = traceId;
+    setMode("otel");
+    loadOtelTraceSpans().catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>OTel trace error</strong><p>${escapeHtml(error.message)}</p></div>`; });
+    return;
+  } const approve = event.target.closest(".automation-approve"); if (approve) transitionAutomationAction(approve.dataset.actionId, "approve").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation approval error</strong><p>${escapeHtml(error.message)}</p></div>`; }); const execute = event.target.closest(".automation-execute"); if (execute) transitionAutomationAction(execute.dataset.actionId, "execute").catch((error) => { messagesEl.innerHTML = `<div class="empty-state"><strong>Automation execution error</strong><p>${escapeHtml(error.message)}</p></div>`; }); });
 
-setMode("wizard");
-checkHealth();
-loadMetadataOptions();
-initConversations();
+if (showLoginTabEl) showLoginTabEl.addEventListener("click", () => setAuthTab("login"));
+if (showSignupTabEl) showSignupTabEl.addEventListener("click", () => setAuthTab("signup"));
+if (loginFormEl) loginFormEl.addEventListener("submit", submitLogin);
+if (signupFormEl) signupFormEl.addEventListener("submit", submitSignup);
+if (logoutButton) logoutButton.addEventListener("click", logout);
+
+initAuthFlow().catch((error) => {
+  showAuthScreen(error.message || "Unable to initialize authentication.");
+});

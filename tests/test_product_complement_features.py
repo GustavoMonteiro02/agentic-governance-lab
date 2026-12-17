@@ -11,7 +11,7 @@ def test_tool_registry_contains_retrieval_tool():
     registry = ToolRegistry()
     tools = registry.list_tools()
     assert any(tool['name'] == 'search_ai_law_documents' for tool in tools)
-    assert 'automation' in registry.categories()
+    assert 'automation' not in registry.categories()
 
 
 def test_redteam_lab_cases_and_run():
@@ -46,4 +46,4 @@ def test_portfolio_case_study_and_tour():
     case = portfolio_case_study()
     tour = product_tour()
     assert case['title'] == 'AI Governance Agent Workbench'
-    assert any(step['mode'] == 'automation' for step in tour)
+    assert all(step.get('mode') != 'automation' for step in tour)

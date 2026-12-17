@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTT
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from src.agent.orchestrator import GovernanceAgentOrchestrator
+from src.config import settings
 from src.grounding.groundedness import GroundednessChecker
 from src.chat_store import ChatStore
 from src.projects.project_store import ProjectStore
@@ -26,6 +27,7 @@ from src.ingestion.background_jobs import job_store, run_ingestion_job, save_upl
 from src.multi_agent.review_orchestrator import MultiAgentReviewOrchestrator
 from src.demo.seed import seed_demo_workspace
 from src.wizard.assessment_wizard import AssessmentWizardStore
+from src.wizard.law_guidance import LawGuidanceAdvisor
 from src.automation.action_store import AutomationActionStore
 from src.observability.otel import OTelTraceAdapter
 from src.tools.registry import ToolRegistry
@@ -82,6 +84,38 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
 STATIC_DIR = WEB_DIR / "static"
 REVIEWS_PATH = BASE_DIR / "data" / "reviews.jsonl"
+
+# Shared application services used by this router.
+# These used to live in src/api.py before the modular route refactor.
+# Keeping them here exposes provider and prompt_registry for /health while
+# preventing import-time failures after splitting the API into routers.
+provider = GeminiProvider()
+rag_pipeline = RagPipeline()
+guardrails = GuardrailEngine()
+trace_logger = TraceLogger()
+chat_store = ChatStore()
+project_store = ProjectStore()
+review_store = ReviewStore()
+report_generator = ReportGenerator()
+prompt_registry = PromptRegistry()
+groundedness_checker = GroundednessChecker()
+performance_analytics = PerformanceAnalytics(trace_logger)
+audit_logger = AuditLogger()
+agent = GovernanceAgentOrchestrator(provider=provider, guardrails=guardrails, trace_logger=trace_logger)
+multi_agent = MultiAgentReviewOrchestrator(base_agent=agent)
+evidence_explorer = EvidenceExplorer(store=rag_pipeline.store)
+experiment_lab = ExperimentLab(rag_pipeline=rag_pipeline)
+dashboard_summary = DashboardSummary(rag_pipeline, trace_logger, project_store, review_store, report_generator, audit_logger)
+wizard_store = AssessmentWizardStore()
+law_guidance_advisor = LawGuidanceAdvisor()
+automation_store = AutomationActionStore()
+otel_adapter = OTelTraceAdapter(trace_logger)
+tool_registry = ToolRegistry()
+document_lifecycle = DocumentLifecycleStore()
+red_team_lab = RedTeamLab(guardrails)
+user_directory = UserDirectory()
+report_quality_gate = ReportQualityGate()
+cost_tracker = CostTracker(trace_logger)
 
 router = APIRouter(dependencies=[Depends(permission_dependency("read"))])
 
@@ -389,23 +423,6 @@ def review_decision(request: ReviewDecisionRequest) -> ReviewDecisionResponse:
 # Next-level portfolio features: auth, audit, background ingestion jobs,
 # retrieval metrics, multi-agent review mode and deployment/ops support.
 # ---------------------------------------------------------------------------
-
-@router.get("/auth/roles")
-def auth_roles() -> Dict[str, Any]:
-    return {"auth_enabled": auth_enabled(), "roles": roles_overview()}
-
-
-
-
-@router.get("/auth/me")
-def auth_me(user: UserContext = Depends(permission_dependency("read"))) -> Dict[str, Any]:
-    return {
-        "username": user.username,
-        "role": user.role,
-        "authenticated": user.authenticated,
-        "auth_enabled": auth_enabled(),
-        "permissions": sorted(list(roles_overview().get(user.role, []))),
-    }
 
 @router.post("/demo/workspace")
 def seed_demo(user: UserContext = Depends(permission_dependency("manage_settings"))) -> Dict[str, Any]:
@@ -1123,9 +1140,20 @@ def portfolio_case_study_endpoint() -> Dict[str, Any]:
 # Guided assessment wizard and production deployment support
 # ---------------------------------------------------------------------------
 
+@router.post("/wizard/legal-guidance")
+def wizard_legal_guidance(payload: Dict[str, Any], user: UserContext = Depends(permission_dependency("analyze"))) -> Dict[str, Any]:
+    profile = payload.get("profile") if isinstance(payload.get("profile"), dict) else payload
+    result = law_guidance_advisor.recommend(profile or {})
+    audit_logger.log("wizard_legal_guidance_requested", actor=user.username, role=user.role, resource_type="wizard", resource_id="legal_guidance", details={"source_count": len(result.get("recommended_sources") or [])})
+    return result
+
 @router.post("/wizard/sessions")
 def create_wizard_session(request: WizardSessionCreateRequest) -> Dict[str, Any]:
     payload = request.model_dump()
+    if (payload.get("law_selection_mode") or "auto") == "auto" and not payload.get("law_guidance"):
+        guidance = law_guidance_advisor.recommend(payload)
+        payload["law_guidance"] = guidance
+        payload["question"] = payload.get("question") or guidance.get("recommended_question")
     project = None
     if request.create_project:
         project = project_store.create_project({
@@ -1177,15 +1205,57 @@ def run_wizard_assessment(session_id: str, request: WizardRunRequest) -> Dict[st
     candidate_k = request.candidate_k or int(scope.get("candidate_k") or 30)
     retrieval_mode = request.retrieval_mode or scope.get("retrieval_mode") or "hybrid"
     filters = wizard_store.build_filters(session)
-    result = agent.analyze(
-        system_description=wizard_store.build_system_description(session),
-        question=question,
-        top_k=top_k,
-        candidate_k=candidate_k,
-        retrieval_mode=retrieval_mode,
-        filters=filters,
-    )
-    analysis = result.model_dump()
+    system_description = wizard_store.build_system_description(session)
+    if bool(scope.get("use_multi_agent_review")):
+        multi_result = multi_agent.review(
+            system_description=system_description,
+            question=question,
+            top_k=min(top_k, 5),
+            candidate_k=candidate_k,
+            retrieval_mode=retrieval_mode,
+            filters=filters,
+        )
+        analysis = {
+            "answer": multi_result.get("final_answer", ""),
+            "assessment": {
+                "system_summary": system_description[:1200],
+                "risk_level": multi_result.get("final_risk_level") or "unknown",
+                "confidence": 0.70,
+                "likely_applicable_documents": [src.get("title") or src.get("source_id") for src in (multi_result.get("sources") or [])[:8]],
+                "obligations": [],
+                "missing_information": [],
+                "recommended_next_steps": ["Review specialist findings", "Verify cited evidence", "Approve or request changes in Human Review"],
+                "caveats": ["Multi-agent review is decision support and not legal advice."],
+            },
+            "sources": multi_result.get("sources") or [],
+            "tool_calls": [],
+            "guardrails": {},
+            "human_review": {
+                "required": bool(multi_result.get("human_review_recommended")),
+                "reasons": multi_result.get("warnings") or ["Multi-agent review should be validated by a human reviewer."],
+                "recommended_reviewer": "AI governance / legal / compliance reviewer",
+                "status": "pending_human_review" if multi_result.get("human_review_recommended") else "optional",
+            },
+            "trace_id": multi_result.get("trace_id") or multi_result.get("review_id"),
+            "retrieval_strategy": {"mode": "multi_agent_review", "filters": filters},
+            "grounding": {},
+            "run_steps": [
+                {"label": "Legal scope recommended", "status": "ok"},
+                {"label": "Specialist agents executed", "status": "ok", "count": len(multi_result.get("specialist_results") or [])},
+                {"label": "Findings aggregated", "status": "ok", "risk": multi_result.get("final_risk_level")},
+            ],
+            "multi_agent": multi_result,
+        }
+    else:
+        result = agent.analyze(
+            system_description=system_description,
+            question=question,
+            top_k=top_k,
+            candidate_k=candidate_k,
+            retrieval_mode=retrieval_mode,
+            filters=filters,
+        )
+        analysis = result.model_dump()
     updated = wizard_store.attach_analysis(session_id, analysis)
     if updated.get("project_id"):
         project_store.add_assessment(

@@ -294,6 +294,9 @@ class WizardSessionCreateRequest(BaseModel):
     source_id: Optional[str] = None
     category: Optional[str] = None
     topic: Optional[str] = None
+    law_selection_mode: str = "auto"
+    law_guidance: Dict[str, Any] = Field(default_factory=dict)
+    use_multi_agent_review: bool = False
     top_k: int = Field(default=5, ge=1, le=10)
     candidate_k: int = Field(default=30, ge=1, le=80)
     retrieval_mode: RetrievalMode = "hybrid"
